@@ -112,8 +112,7 @@ func main() {
 	}
 
 	if err = cfg.Load(context.Background()); err != nil {
-		var ce *synthra.ConfigError
-		if errors.As(err, &ce) {
+		if ce, ok := errors.AsType[*synthra.ConfigError](err); ok {
 			log.Fatalf("load failed at %s: %v", ce.Path, ce.Err)
 		}
 		log.Fatalf("load: %v", err)

@@ -332,8 +332,11 @@ formatters:
     gofumpt:
       # Module path for determining local imports
       module-path: gopherly.dev/synthra
-      # Enable additional formatting rules beyond gofmt
-      extra-rules: true
+      # Same extra rules that extra-rules: true used to turn on.
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
 
     gci:
       # Import section order

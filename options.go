@@ -466,7 +466,7 @@ type onBoundOption[T any] struct {
 // Compile-time check: onBoundOption satisfies BindingOption.
 var _ BindingOption[struct{}] = onBoundOption[struct{}]{}
 
-func (o onBoundOption[T]) applyToBinding(b *bindingConfig[T]) { //nolint:unused
+func (o onBoundOption[T]) applyToBinding(b *bindingConfig[T]) {
 	if o.fn == nil {
 		// Defer the nil-check to Load so it surfaces as a typed *ConfigError
 		// with the binding-hook[N] path, matching how nil functions are

@@ -28,6 +28,15 @@ import (
 	"gopherly.dev/synthra/source"
 )
 
+// logIfNotConfigError records a fuzz note when err is not a [*ConfigError].
+func logIfNotConfigError(t *testing.T, err error) {
+	t.Helper()
+	configErr, ok := errors.AsType[*ConfigError](err)
+	if !ok || configErr == nil {
+		t.Logf("expected ConfigError, got %T: %v", err, err)
+	}
+}
+
 // FuzzContentSourceJSON fuzzes JSON content parsing.
 func FuzzContentSourceJSON(f *testing.F) {
 	// Seed corpus with valid JSON inputs
@@ -47,11 +56,7 @@ func FuzzContentSourceJSON(f *testing.F) {
 		err = cfg.Load(context.Background())
 		// Invalid JSON should return an error, not panic
 		if err != nil {
-			var configErr *ConfigError
-			if !errors.As(err, &configErr) {
-				// Error should be wrapped in ConfigError
-				t.Logf("expected ConfigError, got %T: %v", err, err)
-			}
+			logIfNotConfigError(t, err)
 		}
 	})
 }
@@ -74,10 +79,7 @@ func FuzzContentSourceYAML(f *testing.F) {
 		// Should not panic even with invalid input
 		err = cfg.Load(context.Background())
 		if err != nil {
-			var configErr *ConfigError
-			if !errors.As(err, &configErr) {
-				t.Logf("expected ConfigError, got %T: %v", err, err)
-			}
+			logIfNotConfigError(t, err)
 		}
 	})
 }
@@ -99,10 +101,7 @@ func FuzzContentSourceTOML(f *testing.F) {
 		// Should not panic even with invalid input
 		err = cfg.Load(context.Background())
 		if err != nil {
-			var configErr *ConfigError
-			if !errors.As(err, &configErr) {
-				t.Logf("expected ConfigError, got %T: %v", err, err)
-			}
+			logIfNotConfigError(t, err)
 		}
 	})
 }
