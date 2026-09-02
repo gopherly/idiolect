@@ -37,7 +37,7 @@ func buildCfg(t *testing.T, yamlContent []byte, vars map[string]string) (*synthr
 		synthra.WithJSONSchemaFunc(func(_ context.Context, _ *synthra.Configurable) ([]byte, error) {
 			return environmentsSchema, nil
 		}),
-		synthra.WithEnvSubst(synthra.FromMap(vars)),
+		synthra.WithEnvSubstMap(vars),
 		synthra.WithJSONSchemaFunc(func(_ context.Context, _ *synthra.Configurable) ([]byte, error) {
 			return manifestSchema, nil
 		}),

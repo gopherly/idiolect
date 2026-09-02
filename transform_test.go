@@ -306,8 +306,8 @@ func TestWithEnvSubstFunc_SubstitutionError(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"key": "${UNCLOSED",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (Resolver, error) {
-			return FromMap(map[string]string{}), nil
+		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (func(string) (string, bool), error) {
+			return func(string) (string, bool) { return "", false }, nil
 		}),
 	)
 	require.NoError(t, err)
@@ -351,14 +351,14 @@ func TestWithTransform_RunsAfterSchemaDefaults(t *testing.T) {
 	assert.Equal(t, "INFO", level)
 }
 
-func TestWithEnvSubst_SingleResolver(t *testing.T) {
+func TestWithEnvSubst_SingleMap(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{
 			"greeting": "hello ${NAME}",
 		})),
-		WithEnvSubst(FromMap(map[string]string{"NAME": "world"})),
+		WithEnvSubstMap(map[string]string{"NAME": "world"}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -378,9 +378,14 @@ func TestWithEnvSubstFunc_ReceivesTypedValues(t *testing.T) {
 			"env":     "production",
 			"cluster": "${REGION}-cluster",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (Resolver, error) {
+		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (func(string) (string, bool), error) {
 			gotEnv = v.StringOr("env", "")
-			return FromMap(map[string]string{"REGION": "eu-west-1"}), nil
+			return func(name string) (string, bool) {
+				if name == "REGION" {
+					return "eu-west-1", true
+				}
+				return "", false
+			}, nil
 		}),
 	)
 	require.NoError(t, err)

@@ -15,7 +15,6 @@ Start at the top and work down. Each example builds on concepts from the previou
 | [casing](./casing/) | Case-insensitive merge, schema as canonical key-casing authority |
 | [hooks](./hooks/) | `WithTransform`, `WithValidator`, and `OnBound[T]` in one pipeline |
 | [codecs](./codecs/) | `WithFileAs` (JSON, TOML) + `WithFileDumperAs` (YAML dump) |
-| [envsubst-layered](./envsubst-layered/) | Three-layer `Resolver.Or` precedence for `${VAR}` lookups |
 | [multi-schema](./multi-schema/) | Two-phase `WithJSONSchemaFunc` around `WithEnvSubst` |
 | [consul](./consul/) | `WithIf(..., WithConsul(...))` conditional source |
 

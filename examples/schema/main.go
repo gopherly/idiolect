@@ -43,9 +43,9 @@ func main() {
 	cfg, err := synthra.New(
 		synthra.WithFile("config.yaml"),
 		synthra.WithJSONSchema(schema), // validates AND applies "default" values
-		synthra.WithEnvSubst(synthra.FromMap(map[string]string{
+		synthra.WithEnvSubstMap(map[string]string{
 			"ENV": env,
-		})),
+		}),
 	)
 	if err != nil {
 		log.Fatalf("new: %v", err)

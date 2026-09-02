@@ -98,7 +98,7 @@ func main() {
 		}),
 
 		// Step 2 — expand ${VAR} placeholders from OS environment.
-		synthra.WithEnvSubst(synthra.FromEnv()),
+		synthra.WithEnvSubst(),
 
 		// Step 3 — validate the fully-substituted manifest against the
 		// complete schema, which includes "service" (may have been a

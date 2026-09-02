@@ -70,21 +70,16 @@ components:
 
 ## Variable substitution with WithEnvSubst
 
-The program sets `ENV=production` and passes it through `resolve.Vars`. If a config field contains `${ENV}`, it is expanded to `production` after schema defaults are applied.
+The program sets `ENV=production` and passes it through `WithEnvSubstMap`. If a config field contains `${ENV}`, it is expanded to `production` after schema defaults are applied.
 
 For example, if you add `envfile: ".env.${ENV}"` to `config.yaml`, it becomes `.env.production` after `Load`.
 
 Use `${VAR:-fallback}` to provide a default for variables that may not be set.
 
-Compose multiple resolver sources with `.Or`. The first resolver that finds a variable wins (highest priority first):
-
 ```go
-synthra.WithEnvSubst(
-    synthra.FromEnv().Prefix("APP_").          // highest: prefixed OS env
-        Or(synthra.FromMap(map[string]string{  // lowest:  static defaults
-            "ENV": env,
-        })),
-)
+synthra.WithEnvSubstMap(map[string]string{
+    "ENV": env,
+})
 ```
 
 ## Run

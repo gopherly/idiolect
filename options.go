@@ -568,7 +568,7 @@ func WithJSONSchema(schema []byte) Option {
 	}
 }
 
-// WithJSONSchemaFunc registers a dynamic schema resolver as a pipeline step.
+// WithJSONSchemaFunc registers a dynamic schema selector as a pipeline step.
 // The selector is called during [Synthra.Load] with the current
 // [context.Context] and [*Configurable] and returns the JSON Schema bytes to
 // use at that point in the pipeline. This enables the schema to be chosen
@@ -609,7 +609,7 @@ func WithJSONSchema(schema []byte) Option {
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("manifest.yaml"),
 //	    synthra.WithJSONSchemaFunc(environmentsSchema), // validate raw environments
-//	    synthra.WithEnvSubst(synthra.FromEnv()),         // substitute variables
+//	    synthra.WithEnvSubst(),                          // substitute variables
 //	    synthra.WithJSONSchemaFunc(manifestSchema),     // validate substituted manifest
 //	)
 func WithJSONSchemaFunc(selector func(context.Context, *Configurable) ([]byte, error)) Option {
@@ -710,12 +710,8 @@ func WithTransform(fn func(context.Context, *Configurable) error) Option {
 
 // WithEnvSubst registers a transform that expands POSIX-style ${VAR}
 // placeholders in all string values of the merged configuration map.
-//
-// The resolver argument must not be nil. To consult multiple sources,
-// compose them with [Resolver.Or] — the first Resolver that reports found
-// wins (highest priority first):
-//
-//	synthra.FromEnv().Prefix("APP_").Or(envFile).Or(synthra.FromMap(defaults))
+// Lookups use [os.LookupEnv] at Load time, so environment changes
+// between Load calls are visible.
 //
 // Supported syntax includes ${VAR}, ${VAR:-default}, ${VAR:=default},
 // ${VAR^^}, ${VAR#pattern}, and more. The full set is documented at
@@ -728,125 +724,100 @@ func WithTransform(fn func(context.Context, *Configurable) error) Option {
 // that appear inside string values already loaded from other sources.
 // Both can be used together without overlap.
 //
-// Example — OS environment only:
+// For a static map, use [WithEnvSubstMap]. For a lookup built at Load
+// time, use [WithEnvSubstFunc].
+//
+// Example:
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
-//	    synthra.WithEnvSubst(synthra.FromEnv()),
+//	    synthra.WithEnvSubst(),
 //	)
-//
-// Example — expand placeholders using a static map:
-//
-//	cfg := synthra.MustNew(
-//	    synthra.WithFile("config.yaml"),
-//	    synthra.WithEnvSubst(synthra.FromMap(map[string]string{
-//	        "ENV":  "production",
-//	        "PORT": "8080",
-//	    })),
-//	)
-//	// If config.yaml contains: host: "app-${ENV}.example.com"
-//	// After Load: cfg.Get("host") => "app-production.example.com"
-//
-// Example — three-layer priority with Or (highest priority first):
-//
-//	envFile, err := synthra.FromEnvFile(".env")
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-//	cfg := synthra.MustNew(
-//	    synthra.WithFile("deployah.yaml"),
-//	    synthra.WithEnvSubst(
-//	        synthra.FromEnv().Prefix("DPY_VAR_").  // highest: prefixed OS env
-//	            Or(envFile).                         // middle:  .env file
-//	            Or(synthra.FromMap(manifestVars)),   // lowest:  static defaults
-//	    ),
-//	)
-//	// config.yaml: port: ${PORT:-3000}
-//	// If DPY_VAR_PORT=9090 is set, port becomes "9090".
-//	// If DPY_VAR_PORT is not set but PORT is in the .env file, that wins.
-//	// If neither is set, the ${VAR:-default} fallback gives "3000".
-func WithEnvSubst(r Resolver) Option {
+func WithEnvSubst() Option {
 	return func(cfg *config) {
-		if r == nil {
-			cfg.validationErrors = append(cfg.validationErrors,
-				NewConfigError(OpNew, "WithEnvSubst", errors.New("resolver cannot be nil")))
-			return
-		}
-		cfg.steps = append(cfg.steps, &transformStep{fn: func(_ context.Context, values map[string]any) (map[string]any, error) {
-			if err := envsubstMap(values, r, ""); err != nil {
-				return nil, fmt.Errorf("envsubst: %w", err)
-			}
-			return values, nil
-		}})
+		cfg.steps = append(cfg.steps, newEnvsubstStep(os.LookupEnv))
 	}
 }
 
-// WithEnvSubstFunc expands ${VAR} placeholders using a [Resolver] that is
-// determined dynamically at Load time. The callback receives the current
-// [context.Context] and [*Configurable] and returns a Resolver (or an error
-// that stops the pipeline).
+// WithEnvSubstMap registers a transform that expands POSIX-style ${VAR}
+// placeholders using values from m. A nil or empty map finds no
+// variables; ${VAR:-default} still expands to the inline default.
 //
-// This follows the same pattern as [WithJSONSchemaFunc]: the Func suffix
-// means "the input to this step is determined at Load time from the
-// current values." Use this when the resolver depends on values that are
-// only known after sources are merged — for example, a .env file path
-// that is itself stored in the config file.
+// Keys are case-sensitive. The map is read at Load time.
 //
-// The function must not be nil.
-//
-// Example — .env file path specified in config:
+// Example:
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
-//	    synthra.WithEnvSubstFunc(func(ctx context.Context, v *synthra.Configurable) (synthra.Resolver, error) {
-//	        envPath := v.StringOr("envfile", "")
-//	        if envPath == "" {
-//	            return synthra.FromEnv(), nil
-//	        }
-//	        return synthra.FromEnvFile(envPath)
+//	    synthra.WithEnvSubstMap(map[string]string{
+//	        "ENV":  "production",
+//	        "PORT": "8080",
 //	    }),
 //	)
+//	// If config.yaml contains: host: "app-${ENV}.example.com"
+//	// After Load: cfg.Get("host") => "app-production.example.com"
+func WithEnvSubstMap(m map[string]string) Option {
+	return func(cfg *config) {
+		cfg.steps = append(cfg.steps, newEnvsubstStep(func(name string) (string, bool) {
+			v, ok := m[name]
+			return v, ok
+		}))
+	}
+}
+
+// WithEnvSubstFunc expands ${VAR} placeholders using a lookup function
+// built at Load time. The callback receives the current
+// [context.Context] and [*Configurable] and returns a function with the
+// same shape as [os.LookupEnv], or an error that stops the pipeline.
 //
-// Example — Vault resolver with setup that may fail:
+// Use this when the lookup depends on values already loaded from a
+// source. The function must not be nil. A nil lookup returned at Load
+// time is an error.
 //
+// Example — prefix OS environment lookups:
+//
+//	lookup := func(_ context.Context, _ *synthra.Configurable) (func(string) (string, bool), error) {
+//	    return func(name string) (string, bool) {
+//	        return os.LookupEnv("APP_" + name)
+//	    }, nil
+//	}
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
-//	    synthra.WithEnvSubstFunc(func(ctx context.Context, _ *synthra.Configurable) (synthra.Resolver, error) {
-//	        client, err := vault.NewClient(vault.DefaultConfig())
-//	        if err != nil {
-//	            return nil, fmt.Errorf("vault client: %w", err)
-//	        }
-//	        return func(name string) (string, bool) {
-//	            secret, err := client.Read("secret/data/" + name)
-//	            if err != nil || secret == nil {
-//	                return "", false
-//	            }
-//	            v, ok := secret.Data["value"].(string)
-//	            return v, ok
-//	        }, nil
-//	    }),
+//	    synthra.WithEnvSubstFunc(lookup),
 //	)
-func WithEnvSubstFunc(fn func(context.Context, *Configurable) (Resolver, error)) Option {
+func WithEnvSubstFunc(fn func(context.Context, *Configurable) (func(string) (string, bool), error)) Option {
 	return func(cfg *config) {
 		if fn == nil {
 			cfg.validationErrors = append(cfg.validationErrors,
-				NewConfigError(OpNew, "WithEnvSubstFunc", errors.New("resolver function cannot be nil")))
+				NewConfigError(OpNew, "WithEnvSubstFunc", errors.New("lookup function cannot be nil")))
 			return
 		}
 		cfg.steps = append(cfg.steps, &transformStep{fn: func(ctx context.Context, values map[string]any) (map[string]any, error) {
 			v := newConfigurable(values)
-			resolver, err := fn(ctx, v)
+			lookup, err := fn(ctx, v)
 			if err != nil {
 				return nil, fmt.Errorf("envsubst: %w", err)
 			}
-			err = envsubstMap(v.m, resolver, "")
-			if err != nil {
-				return nil, fmt.Errorf("envsubst: %w", err)
+			if lookup == nil {
+				return nil, errors.New("envsubst: lookup function is nil")
+			}
+			if substErr := envsubstMap(v.m, lookup, ""); substErr != nil {
+				return nil, fmt.Errorf("envsubst: %w", substErr)
 			}
 			return v.m, nil
 		}})
 	}
+}
+
+// newEnvsubstStep returns a transform step that expands ${VAR} placeholders
+// using lookup.
+func newEnvsubstStep(lookup func(string) (string, bool)) step {
+	return &transformStep{fn: func(_ context.Context, values map[string]any) (map[string]any, error) {
+		if err := envsubstMap(values, lookup, ""); err != nil {
+			return nil, fmt.Errorf("envsubst: %w", err)
+		}
+		return values, nil
+	}}
 }
 
 // envsubstMap recursively walks values and expands ${VAR} placeholders

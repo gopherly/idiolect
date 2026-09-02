@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,7 +29,14 @@ import (
 	"gopherly.dev/synthra/source"
 )
 
-func TestWithEnvSubst_VarsResolver(t *testing.T) {
+func mapLookup(m map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		v, ok := m[name]
+		return v, ok
+	}
+}
+
+func TestWithEnvSubst_VarsMap(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := New(
@@ -38,10 +44,10 @@ func TestWithEnvSubst_VarsResolver(t *testing.T) {
 			"envFile": ".env.${NAME}",
 			"cluster": "${REGION}-cluster",
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"NAME":   "production",
 			"REGION": "eu-west-1",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -62,7 +68,7 @@ func TestWithEnvSubst_DefaultFallback(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"port": "${PORT:-3000}",
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -79,9 +85,9 @@ func TestWithEnvSubst_DefaultFallbackOverriddenByVar(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"port": "${PORT:-3000}",
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"PORT": "9090",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -91,14 +97,14 @@ func TestWithEnvSubst_DefaultFallbackOverriddenByVar(t *testing.T) {
 	assert.Equal(t, "9090", port)
 }
 
-func TestWithEnvSubst_OSResolver(t *testing.T) {
+func TestWithEnvSubst_OSEnv(t *testing.T) {
 	t.Setenv("SYNTHRA_ENVSUBST_HOST", "os.example.com")
 
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{
 			"host": "${SYNTHRA_ENVSUBST_HOST}",
 		})),
-		WithEnvSubst(FromEnv()),
+		WithEnvSubst(),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -106,53 +112,6 @@ func TestWithEnvSubst_OSResolver(t *testing.T) {
 	host, err := cfg.String("host")
 	require.NoError(t, err)
 	assert.Equal(t, "os.example.com", host)
-}
-
-func TestWithEnvSubst_OSPrefixResolver(t *testing.T) {
-	t.Setenv("DPY_VAR_PORT", "7070")
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"port": "${PORT}",
-		})),
-		WithEnvSubst(FromEnv().Prefix("DPY_VAR_")),
-	)
-	require.NoError(t, err)
-	require.NoError(t, cfg.Load(context.Background()))
-
-	port, err := cfg.String("port")
-	require.NoError(t, err)
-	assert.Equal(t, "7070", port)
-}
-
-func TestWithEnvSubst_LayeredPriority(t *testing.T) {
-	t.Setenv("APP_PORT", "9999")
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"port": "${PORT:-3000}",
-			"host": "${HOST}",
-		})),
-		// First match wins: APP_PORT=9999 takes priority over the middle map's
-		// PORT=5000, which itself takes priority over the defaults map.
-		WithEnvSubst(
-			FromEnv().Prefix("APP_"). // highest: APP_*
-							Or(FromMap(map[string]string{"PORT": "5000"})).                          // middle
-							Or(FromMap(map[string]string{"PORT": "3000", "HOST": "default.local"})), // lowest
-		),
-	)
-	require.NoError(t, err)
-	require.NoError(t, cfg.Load(context.Background()))
-
-	// APP_PORT=9999 wins (first match, highest priority)
-	port, err := cfg.String("port")
-	require.NoError(t, err)
-	assert.Equal(t, "9999", port)
-
-	// HOST is only in the lowest-priority map; falls through to it
-	host, err := cfg.String("host")
-	require.NoError(t, err)
-	assert.Equal(t, "default.local", host)
 }
 
 func TestWithEnvSubst_NestedMap(t *testing.T) {
@@ -165,9 +124,9 @@ func TestWithEnvSubst_NestedMap(t *testing.T) {
 				"port": "${PORT:-8080}",
 			},
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"HOST": "api",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -188,9 +147,9 @@ func TestWithEnvSubst_SliceValues(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"files": []any{".env.${NAME}", "config.${NAME}.yaml"},
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"NAME": "staging",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -210,10 +169,10 @@ func TestWithEnvSubst_NestedSliceAndMapInSlice(t *testing.T) {
 				[]any{"${ENV}-node1", "${ENV}-node2"},
 			},
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"ENV":  "prod",
 			"HOST": "db.prod.local",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -245,7 +204,7 @@ func TestWithEnvSubst_UnknownVarWithoutDefaultErrors(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"path": "/var/${UNKNOWN_VAR_XYZ_STRICT}/config",
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -263,7 +222,7 @@ func TestWithEnvSubst_UnknownVarWithEmptyDefault(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"path": "/var/${OPTIONAL_VAR:-}/config",
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -273,59 +232,38 @@ func TestWithEnvSubst_UnknownVarWithEmptyDefault(t *testing.T) {
 	assert.Equal(t, "/var//config", path)
 }
 
-func TestWithEnvSubst_NilResolverErrors(t *testing.T) {
+func TestWithEnvSubst_EmptyStringValue(t *testing.T) {
 	t.Parallel()
-
-	_, err := New(
-		WithSource(source.NewMap(map[string]any{})),
-		WithEnvSubst(nil),
-	)
-	require.Error(t, err)
-
-	var ce *ConfigError
-	require.ErrorAs(t, err, &ce)
-	assert.Equal(t, OpNew, ce.Op)
-	assert.Equal(t, "WithEnvSubst", ce.Path)
-}
-
-func TestWithEnvSubst_EmptyStringIsFound(t *testing.T) {
-	t.Parallel()
-
-	// A resolver that returns ("", true) for VAR is "found" even though the
-	// value is empty. The Or chain must stop there — the fallback resolver must
-	// NOT be consulted.
-	//
-	// Note: ${VAR:-default} is POSIX "if unset OR empty", so the underlying
-	// envsubst library will still substitute the default even when the resolver
-	// returns ("", true). The short-circuit guarantee of Or is that no further
-	// resolver in the chain is called — not that the envsubst :-default syntax
-	// is suppressed. To observe that, we use bare ${VAR} (no default) so that
-	// the expansion simply produces "".
-	explicit := Resolver(func(name string) (string, bool) {
-		if name == "VAR" {
-			return "", true
-		}
-		return "", false
-	})
-	// fallback would return "from-fallback" if it were ever called
-	fallback := FromMap(map[string]string{"VAR": "from-fallback"})
-
-	r := explicit.Or(fallback)
 
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{
-			"val": "${VAR}", // bare expansion — no :-default
+			"val": "${VAR}",
 		})),
-		WithEnvSubst(r),
+		WithEnvSubstMap(map[string]string{"VAR": ""}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
 	val, err := cfg.String("val")
 	require.NoError(t, err)
-	// If Or had fallen through to fallback, val would be "from-fallback".
-	// "" confirms Or short-circuited at the explicit resolver.
 	assert.Equal(t, "", val)
+}
+
+func TestWithEnvSubst_NilMapFindsNothing(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := New(
+		WithSource(source.NewMap(map[string]any{
+			"port": "${PORT:-3000}",
+		})),
+		WithEnvSubstMap(nil),
+	)
+	require.NoError(t, err)
+	require.NoError(t, cfg.Load(context.Background()))
+
+	port, err := cfg.String("port")
+	require.NoError(t, err)
+	assert.Equal(t, "3000", port)
 }
 
 func TestWithEnvSubst_WorksWithSchemaDefaults(t *testing.T) {
@@ -342,9 +280,9 @@ func TestWithEnvSubst_WorksWithSchemaDefaults(t *testing.T) {
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{})),
 		WithJSONSchema(schema),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"NAME": "production",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -361,9 +299,9 @@ func TestWithEnvSubst_PosixUppercase(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"region": "${REGION^^}",
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"REGION": "eu-west-1",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -384,9 +322,9 @@ func TestWithEnvSubst_NonStringValuesPassThrough(t *testing.T) {
 			"nothing": nil,
 			"name":    "${NAME}",
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"NAME": "test",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -408,9 +346,9 @@ func TestWithEnvSubst_NonStringValuesInSlicePassThrough(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"mixed": []any{42, true, 3.14, nil, "${TAG}"},
 		})),
-		WithEnvSubst(FromMap(map[string]string{
+		WithEnvSubstMap(map[string]string{
 			"TAG": "latest",
-		})),
+		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -433,7 +371,7 @@ func TestWithEnvSubst_ErrorInSliceStringElement(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"hosts": []any{"ok.example.com", "${MISSING_SLICE_VAR}"},
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -452,7 +390,7 @@ func TestWithEnvSubst_ErrorFromNestedMapInSlice(t *testing.T) {
 				map[string]any{"dsn": "${MISSING_DSN_VAR}"},
 			},
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -471,7 +409,7 @@ func TestWithEnvSubst_ErrorFromNestedSliceInSlice(t *testing.T) {
 				[]any{"${MISSING_MATRIX_VAR}"},
 			},
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -492,7 +430,7 @@ func TestWithEnvSubst_ErrorFromNestedMapInMap(t *testing.T) {
 				},
 			},
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -509,7 +447,7 @@ func TestWithEnvSubst_ErrorFromSliceInMap(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"tags": []any{"${MISSING_TAG_VAR}"},
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -526,7 +464,7 @@ func TestWithEnvSubst_ErrorWrappedAsConfigError(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"path": "${MISSING_CFG_ERR_VAR}",
 		})),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -552,7 +490,7 @@ func TestWithEnvSubst_ErrorIndexWhenCombinedWithTransform(t *testing.T) {
 		WithTransform(func(_ context.Context, _ *Configurable) error {
 			return nil
 		}),
-		WithEnvSubst(FromMap(map[string]string{})),
+		WithEnvSubstMap(map[string]string{}),
 	)
 	require.NoError(t, err)
 
@@ -570,7 +508,7 @@ func TestWithEnvSubst_EmptyMapInput(t *testing.T) {
 
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{})),
-		WithEnvSubst(FromMap(map[string]string{"KEY": "val"})),
+		WithEnvSubstMap(map[string]string{"KEY": "val"}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -583,7 +521,7 @@ func TestWithEnvSubst_EmptySliceInMap(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"items": []any{},
 		})),
-		WithEnvSubst(FromMap(map[string]string{"KEY": "val"})),
+		WithEnvSubstMap(map[string]string{"KEY": "val"}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
@@ -601,7 +539,7 @@ func TestWithEnvSubst_OSReadsLiveEnv(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"val": "${SYNTHRA_LIVE_ENVSUBST}",
 		})),
-		WithEnvSubst(FromEnv()),
+		WithEnvSubst(),
 	)
 	require.NoError(t, err)
 
@@ -618,8 +556,6 @@ func TestWithEnvSubst_OSReadsLiveEnv(t *testing.T) {
 	assert.Equal(t, "second", val)
 }
 
-// --- WithEnvSubstFunc tests ---
-
 func TestWithEnvSubstFunc_Success(t *testing.T) {
 	t.Parallel()
 
@@ -627,8 +563,8 @@ func TestWithEnvSubstFunc_Success(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"greeting": "hello ${NAME}",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (Resolver, error) {
-			return FromMap(map[string]string{"NAME": "world"}), nil
+		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (func(string) (string, bool), error) {
+			return mapLookup(map[string]string{"NAME": "world"}), nil
 		}),
 	)
 	require.NoError(t, err)
@@ -642,13 +578,13 @@ func TestWithEnvSubstFunc_Success(t *testing.T) {
 func TestWithEnvSubstFunc_CallbackError(t *testing.T) {
 	t.Parallel()
 
-	sentinel := errors.New("resolver setup failed")
+	sentinel := errors.New("lookup setup failed")
 
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{
 			"val": "${X}",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (Resolver, error) {
+		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (func(string) (string, bool), error) {
 			return nil, sentinel
 		}),
 	)
@@ -664,57 +600,22 @@ func TestWithEnvSubstFunc_CallbackError(t *testing.T) {
 	assert.Equal(t, "step[0]:transform", ce.Path)
 }
 
-func TestWithEnvSubstFunc_DynamicEnvFile(t *testing.T) {
-	// Write a .env file to a temp dir.
-	dir := t.TempDir()
-	envPath := filepath.Join(dir, ".env.production")
-	require.NoError(t, os.WriteFile(envPath, []byte("REGION=eu-west-1\n"), 0o600))
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"envfile": envPath,
-			"cluster": "${REGION}-cluster",
-		})),
-		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (Resolver, error) {
-			path := v.StringOr("envfile", "")
-			if path == "" {
-				return FromEnv(), nil
-			}
-			envFile, err := FromEnvFile(path)
-			if err != nil {
-				return nil, err
-			}
-			// Compose: OS env takes priority, .env file is the fallback.
-			return FromEnv().Or(envFile), nil
-		}),
-	)
-	require.NoError(t, err)
-	require.NoError(t, cfg.Load(context.Background()))
-
-	cluster, err := cfg.String("cluster")
-	require.NoError(t, err)
-	assert.Equal(t, "eu-west-1-cluster", cluster)
-}
-
-func TestWithEnvSubstFunc_DynamicEnvFile_OSEnvTakesPriority(t *testing.T) {
-	// OS env overrides the .env file value when composed with Or.
+func TestWithEnvSubstFunc_CustomLookup(t *testing.T) {
 	t.Setenv("REGION", "us-east-1")
 
-	dir := t.TempDir()
-	envPath := filepath.Join(dir, ".env")
-	require.NoError(t, os.WriteFile(envPath, []byte("REGION=eu-west-1\n"), 0o600))
-
 	cfg, err := New(
 		WithSource(source.NewMap(map[string]any{
-			"envfile": envPath,
 			"cluster": "${REGION}-cluster",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (Resolver, error) {
-			envFile, err := FromEnvFile(v.StringOr("envfile", ""))
-			if err != nil {
-				return nil, err
-			}
-			return FromEnv().Or(envFile), nil
+		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (func(string) (string, bool), error) {
+			defaults := map[string]string{"REGION": "eu-west-1"}
+			return func(name string) (string, bool) {
+				if v, ok := os.LookupEnv(name); ok {
+					return v, true
+				}
+				v, ok := defaults[name]
+				return v, ok
+			}, nil
 		}),
 	)
 	require.NoError(t, err)
@@ -722,7 +623,6 @@ func TestWithEnvSubstFunc_DynamicEnvFile_OSEnvTakesPriority(t *testing.T) {
 
 	cluster, err := cfg.String("cluster")
 	require.NoError(t, err)
-	// OS env (us-east-1) wins over .env file (eu-west-1)
 	assert.Equal(t, "us-east-1-cluster", cluster)
 }
 
@@ -736,15 +636,14 @@ func TestWithEnvSubstFunc_ReceivesCurrentValues(t *testing.T) {
 			"env":  "production",
 			"host": "${HOST}",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (Resolver, error) {
+		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (func(string) (string, bool), error) {
 			gotValues = v.Raw()
-			return FromMap(map[string]string{"HOST": "api.example.com"}), nil
+			return mapLookup(map[string]string{"HOST": "api.example.com"}), nil
 		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	// The callback received the merged values map.
 	require.NotNil(t, gotValues)
 	assert.Equal(t, "production", gotValues["env"])
 
@@ -768,6 +667,25 @@ func TestWithEnvSubstFunc_NilFuncErrors(t *testing.T) {
 	assert.Equal(t, "WithEnvSubstFunc", ce.Path)
 }
 
+func TestWithEnvSubstFunc_NilLookupErrors(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := New(
+		WithSource(source.NewMap(map[string]any{
+			"val": "${X}",
+		})),
+		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (func(string) (string, bool), error) {
+			var lookup func(string) (string, bool)
+			return lookup, nil
+		}),
+	)
+	require.NoError(t, err)
+
+	loadErr := cfg.Load(context.Background())
+	require.Error(t, loadErr)
+	assert.Contains(t, loadErr.Error(), "lookup function is nil")
+}
+
 func TestWithEnvSubstFunc_ErrorWrappedAsConfigError(t *testing.T) {
 	t.Parallel()
 
@@ -775,7 +693,7 @@ func TestWithEnvSubstFunc_ErrorWrappedAsConfigError(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{
 			"val": "${X}",
 		})),
-		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (Resolver, error) {
+		WithEnvSubstFunc(func(_ context.Context, _ *Configurable) (func(string) (string, bool), error) {
 			return nil, fmt.Errorf("setup: %w", errors.New("connection refused"))
 		}),
 	)

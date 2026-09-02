@@ -33,7 +33,7 @@ func loadConfig(t *testing.T) *synthra.Synthra {
 	cfg, err := synthra.New(
 		synthra.WithFile("config.yaml"),
 		synthra.WithJSONSchema(schema),
-		synthra.WithEnvSubst(synthra.FromMap(map[string]string{"ENV": "production"})),
+		synthra.WithEnvSubstMap(map[string]string{"ENV": "production"}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))

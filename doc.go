@@ -85,12 +85,9 @@
 //     automatically applied to missing keys, including patternProperties
 //   - Dynamic schema selection ([WithJSONSchemaFunc]) for version-based or
 //     content-based schema routing at Load time
-//   - POSIX-style variable substitution ([WithEnvSubst]) and arbitrary
-//     transforms ([WithTransform]) can be interleaved with schema steps
-//   - Composable variable resolvers ([FromMap], [FromEnv], [FromEnvFile],
-//     [FromEnvFileIfExists], [CoalesceEnvFile]) for maps, OS env, and .env
-//     files; optional and cascading file lookups; prefix stripping via
-//     [Resolver.Prefix] and first-wins fallback chains via [Resolver.Or]
+//   - POSIX-style variable substitution ([WithEnvSubst], [WithEnvSubstMap],
+//     [WithEnvSubstFunc]) and arbitrary transforms ([WithTransform]) can
+//     be interleaved with schema steps
 //   - Struct binding with automatic type conversion
 //   - Validation using JSON Schema or custom validators
 //   - Case-insensitive key access with dot notation
@@ -231,12 +228,10 @@
 //     returned by a callback that receives the current values map. Use this when
 //     the schema depends on a value inside the config (e.g. an apiVersion field).
 //   - [WithTransform]: arbitrary map mutation step.
-//   - [WithEnvSubst]: convenience transform that expands ${VAR} placeholders
-//     using a [Resolver]. Compose multiple sources with [Resolver.Or] (first
-//     match wins; see "Resolver vs Source precedence" below).
-//   - [WithEnvSubstFunc]: same as [WithEnvSubst], but the Resolver is built by
-//     a callback at Load time. Use this when the resolver depends on a value
-//     already loaded from a source (e.g. a .env file path in the config file).
+//   - [WithEnvSubst]: expands ${VAR} placeholders from the OS environment.
+//   - [WithEnvSubstMap]: expands ${VAR} placeholders from a static map.
+//   - [WithEnvSubstFunc]: same as [WithEnvSubst], but the lookup function is
+//     built by a callback at Load time.
 //   - [WithValidator]: read-only check that may return an error.
 //
 // Because steps run in registration order, you can interleave them freely.
@@ -263,7 +258,7 @@
 //	    // Step 1: validate the raw "environments" block before substitution.
 //	    synthra.WithJSONSchemaFunc(environmentsSchema),
 //	    // Step 2: expand ${VAR} placeholders.
-//	    synthra.WithEnvSubst(synthra.FromEnv()),
+//	    synthra.WithEnvSubst(),
 //	    // Step 3: validate the fully-substituted manifest.
 //	    synthra.WithJSONSchemaFunc(manifestSchema),
 //	)
@@ -272,26 +267,8 @@
 // and each adds an independent schema step at the point it was registered. There
 // is no mutual-exclusivity restriction.
 //
-// # Resolver vs Source precedence
-//
-// Synthra uses two different precedence rules, one for each kind of operation:
-//
-//   - Sources (tree merge): later wins. When you call [WithFile], [WithEnv],
-//     or [WithSource] multiple times, each call layers on top of the previous
-//     one. The last source to provide a key wins. This matches every major
-//     config library (viper, koanf, dynaconf, Figment .merge).
-//
-//   - Resolvers (per-key lookup): first wins. [Resolver.Or] tries the receiver
-//     before each fallback, returning as soon as one reports found=true. This
-//     matches stdlib [context.Value], where the innermost (highest-priority)
-//     context shadows outer ones, and other per-key lookup chains (Spring
-//     PropertySource, [os/exec.LookPath]).
-//
-// These rules are different because the operations are different: overlaying a
-// full tree is not the same as looking up one key in a chain of stores.
-// Each rule is named for its operation so you do not need to remember which
-// library uses which: Sources layer in registration order (last wins),
-// Resolvers fall through in call order (first wins via Or).
+// Sources layer in registration order: the last source to provide a key
+// wins. This matches every major config library (viper, koanf, dynaconf).
 //
 // [WithEnv] and [WithEnvSubst] solve different problems and work well together:
 //
@@ -300,23 +277,14 @@
 //   - [WithEnvSubst] is a transform. It expands ${VAR} placeholders that are
 //     already present in string values loaded from files or other sources.
 //
-// Example: three-layer priority with Or (highest priority first):
-//
-//	envFile, err := synthra.FromEnvFile(".env")
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
+// Example: expand placeholders from a static map:
 //
 //	cfg := synthra.MustNew(
-//	    synthra.WithFile("deployah.yaml"),
-//	    synthra.WithEnvSubst(
-//	        synthra.FromEnv().Prefix("DPY_VAR_").  // highest: prefixed OS env
-//	            Or(envFile).                         // middle:  .env file
-//	            Or(synthra.FromMap(manifestVars)),   // lowest:  static defaults
-//	    ),
+//	    synthra.WithFile("config.yaml"),
+//	    synthra.WithEnvSubstMap(map[string]string{
+//	        "ENV": "production",
+//	    }),
 //	)
-//	// config.yaml: port: ${PORT:-3000}
-//	// If DPY_VAR_PORT=9090 is set in the environment, port becomes "9090".
 //
 // Example: custom transform to normalize values before schema validation:
 //
@@ -381,7 +349,7 @@
 //
 // All pipeline callbacks receive a [context.Context] as the first argument,
 // enabling cancellation, timeouts, and tracing across transforms, validators,
-// env-subst resolvers, and schema selectors.
+// env-subst lookups, and schema selectors.
 //
 // Reading:
 //
@@ -427,15 +395,11 @@
 // wrappers instead of [*Configuration]. Mutations on an element returned by
 // Find or iterated by EachMap reach back into the parent's underlying map.
 //
-// Example: pick an environment by name and build a resolver:
+// Example: pick an environment by name:
 //
 //	selected := v.Find("environments", "name", envName)
 //	if selected == nil {
 //	    return nil, fmt.Errorf("environment %q not found", envName)
-//	}
-//	cascade, err := synthra.CoalesceEnvFile(".env."+selected.StringOr("name", ""), ".env")
-//	if err != nil {
-//	    return nil, err
 //	}
 //
 // [WithTransform], [WithValidator], [WithEnvSubstFunc], and
@@ -609,7 +573,6 @@
 //   - examples/casing: case-insensitive merge and schema as casing authority
 //   - examples/hooks: WithTransform, WithValidator, and OnBound[T] in one pipeline
 //   - examples/codecs: WithFileAs (JSON, TOML) and WithFileDumperAs (YAML dump)
-//   - examples/envsubst-layered: three-layer Resolver.Or precedence
 //   - examples/multi-schema: two-phase validation with WithJSONSchemaFunc
 //     and EachMap
 //   - examples/consul: optional Consul source with WithIf

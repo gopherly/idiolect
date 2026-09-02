@@ -433,7 +433,9 @@ Pipeline step options:
 | `WithJSONSchema(bytes)` | Applies schema defaults then validates at this point in the pipeline. Schema bytes are validated at construction. |
 | `WithJSONSchemaFunc(selector)` | Same as `WithJSONSchema` but schema bytes come from a callback that receives the current values. Use this when the schema depends on a value inside the config (e.g. `apiVersion`). |
 | `WithTransform(fn)` | Applies an arbitrary map mutation at this point. |
-| `WithEnvSubst(r)` | Expands `${VAR}` placeholders in all string values using a single `Resolver`. Compose multiple sources with `.Or`. Sugar over `WithTransform`. |
+| `WithEnvSubst()` | Expands `${VAR}` placeholders in all string values from the OS environment. Sugar over `WithTransform`. |
+| `WithEnvSubstMap(m)` | Same expansion using a static `map[string]string`. |
+| `WithEnvSubstFunc(lookup)` | Same expansion but the lookup is built by a callback at Load time. Use this when the lookup depends on a value already loaded from a source. |
 | `WithValidator(fn)` | Runs a read-only check. Does not modify values. |
 
 Because steps are ordered, you can place a schema before a transform, a transform before a validator, or anything else you need.
@@ -469,7 +471,7 @@ cfg := synthra.MustNew(
         return environmentsSchema, nil
     }),
     // Step 2: expand ${VAR} placeholders from OS environment.
-    synthra.WithEnvSubst(synthra.FromEnv()),
+    synthra.WithEnvSubst(),
     // Step 3: validate the fully-substituted manifest.
     synthra.WithJSONSchemaFunc(func(_ context.Context, _ *synthra.Configurable) ([]byte, error) {
         return manifestSchema, nil
@@ -496,118 +498,38 @@ s := synthra.MustNew(
 )
 ```
 
-`WithEnvSubst` is a convenience transform that expands POSIX-style `${VAR}` placeholders in all string values. It supports defaults (`${VAR:-fallback}`), uppercase conversion (`${VAR^^}`), prefix stripping (`${VAR#prefix}`), and more.
-
-Variable lookup is handled by a single [`Resolver`](https://pkg.go.dev/gopherly.dev/synthra#Resolver). Compose multiple sources with `.Or`. The first resolver that reports found wins (highest priority first):
+`WithEnvSubst` is a convenience transform that expands POSIX-style `${VAR}` placeholders in all string values from the OS environment. It supports defaults (`${VAR:-fallback}`), uppercase conversion (`${VAR^^}`), prefix stripping (`${VAR#prefix}`), and more.
 
 ```go
-// OS environment only
+// OS environment
 s := synthra.MustNew(
     synthra.WithFile("config.yaml"),
-    synthra.WithEnvSubst(synthra.FromEnv()),
+    synthra.WithEnvSubst(),
 )
 
 // Static map
 s = synthra.MustNew(
     synthra.WithFile("config.yaml"),
     synthra.WithJSONSchema(schema),
-    synthra.WithEnvSubst(synthra.FromMap(map[string]string{
+    synthra.WithEnvSubstMap(map[string]string{
         "ENV":    "production",
         "REGION": "eu-west-1",
-    })),
+    }),
 )
 // If config.yaml has: envFile: ".env.${ENV}"
 // After Load:         envFile => ".env.production"
 ```
 
-Layer multiple resolvers for priority-based substitution using `.Or`. The first resolver to find a given variable name wins (highest priority first):
-
-```go
-envFile, err := synthra.FromEnvFile(".env")
-if err != nil {
-    log.Fatal(err)
-}
-
-s := synthra.MustNew(
-    synthra.WithFile("deployah.yaml"),
-    synthra.WithEnvSubst(
-        synthra.FromEnv().Prefix("DPY_VAR_").  // highest: prefixed OS env
-            Or(envFile).                         // middle:  .env file
-            Or(synthra.FromMap(manifestVars)),   // lowest:  static defaults
-    ),
-)
-// config.yaml: port: ${PORT:-3000}
-// If DPY_VAR_PORT=9090 is set, port becomes "9090".
-// If DPY_VAR_PORT is not set but PORT is in the .env file, that value is used.
-// If neither is set, the ${VAR:-default} fallback provides "3000".
-```
-
-Each variable lookup walks the chain from left to right and stops at the first resolver that reports found:
-
-```mermaid
-flowchart LR
-    Var["${PORT:-3000}"] --> R1
-    Out["resolved value"]
-
-    subgraph Chain ["resolver chain (first match wins)"]
-        direction LR
-        R1["FromEnv().Prefix(DPY_VAR_)"] -->|"not found"| R2
-        R2["FromEnvFile(.env)"] -->|"not found"| R3
-        R3["FromMap(defaults)"] -->|"not found"| Fallback["inline default"]
-    end
-
-    R1 -->|found| Out
-    R2 -->|found| Out
-    R3 -->|found| Out
-    Fallback --> Out
-
-    style Var fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-    style R1 fill:#fef3c7,stroke:#f59e0b,color:#78350f
-    style R2 fill:#fef3c7,stroke:#f59e0b,color:#78350f
-    style R3 fill:#fef3c7,stroke:#f59e0b,color:#78350f
-    style Chain fill:#fffbeb,stroke:#f59e0b,stroke-dasharray:5 5,color:#92400e
-    style Fallback fill:#fef3c7,stroke:#f59e0b,color:#78350f
-    style Out fill:#d1fae5,stroke:#10b981,color:#064e3b
-```
-
-The available resolver constructors are:
-
-- `synthra.FromMap(m)`: looks up variables from a `map[string]string`
-- `synthra.FromEnv()`: looks up variables using `os.LookupEnv` (reads live env at Load time)
-- `synthra.FromEnvFile(path)`: parses a `.env` file eagerly and returns a map-backed resolver; returns an error if the file is missing or malformed
-- `.Prefix(prefix)`: method on any `Resolver` that prepends a namespace prefix to each lookup (e.g. `FromEnv().Prefix("APP_")` resolves `PORT` from `APP_PORT`)
-- `.Or(fallbacks...)`: method on any `Resolver` that chains fallbacks with first-match-wins semantics
-
-Load a `.env` file and combine it with OS env (OS env wins via first match):
-
-```go
-envFile, err := synthra.FromEnvFile(".env")
-if err != nil {
-    log.Fatal(err)
-}
-
-s := synthra.MustNew(
-    synthra.WithFile("config.yaml"),
-    synthra.WithEnvSubst(synthra.FromEnv().Or(envFile)),
-)
-```
-
-Use `WithEnvSubstFunc` when the resolver depends on values already loaded from sources. For example, a `.env` file path stored inside the config file:
+Use `WithEnvSubstFunc` when the lookup depends on values already loaded from sources:
 
 ```go
 s := synthra.MustNew(
     synthra.WithFile("config.yaml"),
-    synthra.WithEnvSubstFunc(func(_ context.Context, v *synthra.Configurable) (synthra.Resolver, error) {
-        envPath := v.StringOr("envfile", "")
-        if envPath == "" {
-            return synthra.FromEnv(), nil
-        }
-        envFile, err := synthra.FromEnvFile(envPath)
-        if err != nil {
-            return nil, err
-        }
-        // OS env takes priority over the .env file.
-        return synthra.FromEnv().Or(envFile), nil
+    synthra.WithEnvSubstFunc(func(_ context.Context, v *synthra.Configurable) (func(string) (string, bool), error) {
+        prefix := v.StringOr("envPrefix", "APP_")
+        return func(name string) (string, bool) {
+            return os.LookupEnv(prefix + name)
+        }, nil
     }),
 )
 ```
@@ -1140,7 +1062,6 @@ The [`examples/`](./examples) folder has small, runnable programs. Each one has 
 | [`casing`](./examples/casing) | Case-insensitive merge and schema as casing authority |
 | [`hooks`](./examples/hooks) | `WithTransform`, `WithValidator`, and `OnBound[T]` in one pipeline |
 | [`codecs`](./examples/codecs) | `WithFileAs` (JSON, TOML) and `WithFileDumperAs` (YAML dump) |
-| [`envsubst-layered`](./examples/envsubst-layered) | Three-layer `Resolver.Or` precedence |
 | [`multi-schema`](./examples/multi-schema) | Two-phase validation with `WithJSONSchemaFunc` and `EachMap` |
 | [`consul`](./examples/consul) | Optional Consul source via `WithIf` |
 
