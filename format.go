@@ -30,7 +30,7 @@ var extensionFormats = map[string]codec.Codec{
 	".toml": codec.TOML,
 }
 
-// detectFormat automatically detects the codec based on the file extension.
+// detectFormat picks a codec from the file extension.
 // It returns an error if the format cannot be determined from the extension.
 func detectFormat(path string) (codec.Codec, error) {
 	ext := strings.ToLower(filepath.Ext(path))

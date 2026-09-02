@@ -16,11 +16,10 @@
 //
 // Pipeline order:
 //
-//  1. WithTransform  — map stage: override log level for production.
-//  2. WithValidator  — cross-field: TLS cert + key must both be set
-//     when TLS is enabled.
-//  3. WithBinding    — decode map into App struct.
-//  4. OnBound[App]   — struct stage: normalize Logging.Level to lowercase.
+//  1. WithTransform: map stage, override log level for production.
+//  2. WithValidator: TLS cert and key must both be set when TLS is on.
+//  3. WithBinding: decode the map into App.
+//  4. OnBound[App]: lowercase Logging.Level.
 package main
 
 import (
@@ -75,7 +74,7 @@ func main() {
 
 		// Map stage: force log level to "warn" in production before binding.
 		synthra.WithTransform(func(_ context.Context, v *synthra.Configurable) error {
-			if v.StringOr("env", "dev") == "prod" {
+			if v.GetOr("env", "dev") == "prod" {
 				return v.Set("logging.level", "warn")
 			}
 			return nil
@@ -83,12 +82,12 @@ func main() {
 
 		// Cross-field validation: TLS cert and key must both be present when TLS is on.
 		synthra.WithValidator(func(_ context.Context, c *synthra.Configuration) error {
-			enabled := strings.EqualFold(fmt.Sprint(c.Get("server.tls.enabled")), "true")
+			enabled := c.GetOr("server.tls.enabled", false)
 			if !enabled {
 				return nil
 			}
-			cert := strings.TrimSpace(c.StringOr("server.tls.cert.file", ""))
-			key := strings.TrimSpace(c.StringOr("server.tls.key.file", ""))
+			cert := strings.TrimSpace(c.GetOr("server.tls.cert.file", ""))
+			key := strings.TrimSpace(c.GetOr("server.tls.key.file", ""))
 			if cert == "" || key == "" {
 				return errors.New("server.tls.cert.file and server.tls.key.file are required when TLS is enabled")
 			}

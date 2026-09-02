@@ -1,6 +1,6 @@
 # Multi-schema example
 
-Demonstrates two-phase JSON Schema validation using `WithJSONSchemaFunc` around `WithEnvSubst`.
+Two-phase JSON Schema validation using `WithJSONSchemaFunc` around `WithEnvSubst`.
 
 ## What it shows
 
@@ -41,7 +41,7 @@ cd examples/multi-schema && go test -v
 
 ## Key ideas
 
-1. `WithJSONSchemaFunc` takes a function `func(*Values) ([]byte, error)` so the schema can be chosen dynamically based on already-loaded values.
-2. Placing a schema step **before** `WithEnvSubst` catches unexpanded placeholders in required fields.
-3. Placing a schema step **after** `WithEnvSubst` validates the final resolved values.
-4. `synthra.ConfigError` carries a `Path` field indicating which step failed. Useful for diagnostic messages.
+1. `WithJSONSchemaFunc` takes `func(context.Context, *Configurable) ([]byte, error)`, so the schema can depend on values already in the map.
+2. A schema step before `WithEnvSubst` catches unexpanded placeholders in required fields.
+3. A schema step after `WithEnvSubst` validates the final resolved values.
+4. `*synthra.ConfigError.Path` names the failing step (for example `step[0]:schema`).

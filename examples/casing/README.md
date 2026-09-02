@@ -39,4 +39,4 @@ cd examples/casing && go test -v
 
 1. Case-insensitive merge means `ApiVersion`, `apiversion`, and `APIVERSION` all resolve to the same value.
 2. Without a schema, whichever source loads first sets the canonical key casing.
-3. A JSON Schema with `"properties"` makes the schema the single source of truth for key names. This is useful when config files come from different teams with inconsistent conventions.
+3. A JSON Schema with `"properties"` is the source of truth for key names when files from different teams disagree on casing.

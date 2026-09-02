@@ -15,24 +15,20 @@
 
 package codec
 
-// Encoder converts Go values into encoded byte representations.
+// Encoder encodes a Go value to bytes.
 // Implementations must be safe for concurrent use.
 type Encoder interface {
-	// Encode converts the value v into an encoded byte slice.
-	// It returns an error if encoding fails.
 	Encode(v any) ([]byte, error)
 }
 
-// Decoder converts encoded byte representations into Go values.
+// Decoder decodes bytes into the value pointed to by v.
 // Implementations must be safe for concurrent use.
 type Decoder interface {
-	// Decode converts the encoded data into the value pointed to by v.
-	// It returns an error if decoding fails or if v is not a valid target.
 	Decode(data []byte, v any) error
 }
 
-// Codec is implemented by format codecs that support both encoding and decoding.
-// Scalar decoders (ParseInt, ParseBool, ParseAs) only implement Decoder.
+// Codec is both [Encoder] and [Decoder].
+// Scalar parsers (ParseInt, ParseBool, ParseAs) implement [Decoder] only.
 type Codec interface {
 	Encoder
 	Decoder

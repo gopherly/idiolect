@@ -138,17 +138,18 @@ func FuzzGet(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, key string) {
 		// Should not panic with any key input
-		_ = cfg.Get(key)
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.String(key)
+		_, _ = cfg.Get[any](key)
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Int(key)
+		_, _ = cfg.Get[string](key)
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Bool(key)
+		_, _ = cfg.Get[int](key)
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.StringSlice(key)
+		_, _ = cfg.Get[bool](key)
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.StringMap(key)
+		_, _ = cfg.Get[[]string](key)
+		//nolint:errcheck // fuzz: only panics are failures
+		_, _ = cfg.Get[map[string]any](key)
 	})
 }
 
@@ -178,7 +179,7 @@ func FuzzGetWithSpecialChars(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, key string) {
 		// Should not panic with any key input
-		_ = cfg.Get(key)
+		_, _ = cfg.Get[any](key) //nolint:errcheck // fuzz: only panics are failures
 	})
 }
 
@@ -193,7 +194,7 @@ func FuzzValidator(f *testing.F) {
 	f.Fuzz(func(t *testing.T, value string) {
 		src := source.NewMap(map[string]any{"key": value})
 		validator := func(_ context.Context, r *Configuration) error {
-			s := r.StringOr("key", "")
+			s := r.GetOr("key", "")
 			if s == "" {
 				return errors.New("key cannot be empty")
 			}
@@ -299,25 +300,25 @@ func FuzzGetTypedValues(f *testing.F) {
 
 		// Should not panic with any value types
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.String("str")
+		_, _ = cfg.Get[string]("str")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Int("int")
+		_, _ = cfg.Get[int]("int")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Int64("int")
+		_, _ = cfg.Get[int64]("int")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Float64("float")
+		_, _ = cfg.Get[float64]("float")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Bool("bool")
+		_, _ = cfg.Get[bool]("bool")
 
 		// Try cross-type conversions (should not panic)
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.String("int")
+		_, _ = cfg.Get[string]("int")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Int("str")
+		_, _ = cfg.Get[int]("str")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Bool("str")
+		_, _ = cfg.Get[bool]("str")
 		//nolint:errcheck // fuzz: only panics are failures
-		_, _ = cfg.Float64("str")
+		_, _ = cfg.Get[float64]("str")
 	})
 }
 
@@ -384,6 +385,6 @@ func FuzzConfigurableGetSetHas(f *testing.F) {
 		}
 
 		// Get must not panic after a successful Set.
-		_ = v.Get(getPath)
+		_, _ = v.Get[any](getPath) //nolint:errcheck // fuzz: only panics are failures
 	})
 }

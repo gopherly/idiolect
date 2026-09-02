@@ -30,13 +30,14 @@ const (
 	OpGet  = "get"
 )
 
-// ErrNilConfig is returned when a typed accessor or [Get] is used on
-// a nil [*Synthra].
-var ErrNilConfig = errors.New("synthra: nil Synthra")
+// ErrNilConfig is returned when [Configuration.Get] or [Synthra.Get] is
+// used on a nil receiver.
+var ErrNilConfig = errors.New("synthra: nil config")
 
-// ErrKeyNotFound is returned when a configuration key is missing or cannot be
-// resolved for strict accessors. Errors may wrap this value; use [errors.Is]
-// to detect it.
+// ErrKeyNotFound is returned when [Configuration.Get] or [Synthra.Get]
+// cannot resolve a path. That includes an empty path, a missing key,
+// and a stored nil. Errors may wrap this value; use [errors.Is] to
+// detect it.
 var ErrKeyNotFound = errors.New("synthra: key not found")
 
 // ErrNilContext is returned when [Synthra.Load] or [Synthra.Dump] is called
@@ -48,7 +49,7 @@ var ErrNilContext = errors.New("synthra: nil context")
 //
 // Its shape follows [os.PathError]: Op names the operation, Path locates the
 // failure in a way that depends on Op (see package docs), and Err is the
-// underlying cause for [errors.Unwrap], [errors.Is], and [errors.As].
+// underlying cause for [errors.Unwrap], [errors.Is], and [errors.AsType].
 //
 // Path is diagnostic text only; its format is not a stable API contract.
 // Callers should branch on Op and use [errors.Is] on Err for specific reasons,
@@ -80,7 +81,7 @@ func (e *ConfigError) Error() string {
 	return fmt.Sprintf("synthra: %s", e.Op)
 }
 
-// Unwrap returns the underlying error for [errors.Is] and [errors.As].
+// Unwrap returns the underlying error for [errors.Is] and [errors.AsType].
 func (e *ConfigError) Unwrap() error {
 	if e == nil {
 		return nil

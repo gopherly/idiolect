@@ -7,15 +7,13 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Slack](https://img.shields.io/badge/Slack-%23gopherly-4A154B?logo=slack)](https://slack.com/app_redirect?channel=C0B50TDEKN2)
 
-**From many sources, one config.**
-
-Synthra is a Go package that builds one configuration from many places. It reads from files, environment variables, Consul, in-memory bytes, and any custom source. It merges them in order, validates the result, and binds it to a struct if you want. The name comes from the Greek word *synthesis*, which means "to put together."
+Synthra is a Go package that builds one configuration from files, environment variables, Consul, in-memory bytes, and any custom source. It merges them in order, validates the result, and can bind it to a struct.
 
 ```bash
 go get gopherly.dev/synthra
 ```
 
-Requires Go 1.26 or later.
+Requires Go 1.27 or later.
 
 ```go
 import "gopherly.dev/synthra"
@@ -40,7 +38,7 @@ flowchart LR
 
     P3 --> Bind["Bind to struct"]
     Bind --> Ready["Synthra ready"]
-    Ready --> Read["Get / String / Int / ..."]
+    Ready --> Read["Get / GetOr / Values"]
     Ready --> Dump["Dump"]
 
     style S1 fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
@@ -60,21 +58,9 @@ flowchart LR
 
 ## Why Synthra
 
-Most Go services load configuration from more than one place. A YAML file holds the defaults, environment variables override them in production, and a key-value store like Consul holds shared settings. Synthra makes this simple:
+Most Go services load config from more than one place. A YAML file holds defaults, environment variables override them in production, and Consul holds shared settings.
 
-- One small API for all sources.
-- Clear merge order: later sources win over earlier ones.
-- Twelve-Factor friendly: environment variables override files cleanly across environments.
-- Automatic format detection from extension (`.yaml`, `.json`, `.toml`).
-- JSON Schema defaults fill missing keys automatically.
-- Pipeline processing: schema steps, transforms, and validators run in registration order for full flexibility.
-- Dynamic schema selection with `WithJSONSchemaFunc` based on a value inside the config.
-- Two-phase validation: validate before substitution and again after.
-- Struct binding with type conversion, defaults, and validation.
-- Case-insensitive keys with dot notation (`server.port`).
-- Safe for concurrent use.
-- Small core, optional extras. Consul is the only heavy dependency, and you only touch it if you need it.
-- A `synthratest` helper package for tests.
+Synthra merges those sources in order (later wins), runs optional pipeline steps, and can bind the result to a struct. Keys are case-insensitive (`server.port`). Consul is the only optional heavy dependency. Tests can use `synthratest`.
 
 ## Contents
 
@@ -369,7 +355,7 @@ synthra.MustNew(
 
 ## JSON Schema defaults
 
-When you pass a schema with `WithJSONSchema`, Synthra automatically extracts every `"default"` value declared in the schema and applies it to any key that is missing from the loaded configuration. This happens after sources are merged and before validation runs, so the schema validator always sees a fully populated map.
+When you pass a schema with `WithJSONSchema`, Synthra copies each schema `"default"` onto keys that are still missing after the merge. That runs before validation, so the validator sees a complete map.
 
 ```go
 schema := []byte(`{
@@ -448,7 +434,7 @@ Use `WithJSONSchemaFunc` when the schema depends on a value inside the config it
 cfg := synthra.MustNew(
     synthra.WithFile("manifest.yaml"),
     synthra.WithJSONSchemaFunc(func(_ context.Context, v *synthra.Configurable) ([]byte, error) {
-        version, err := v.String("apiVersion")
+        version, err := v.Get[string]("apiVersion")
         if err != nil || version == "" {
             return nil, errors.New("apiVersion is required")
         }
@@ -489,7 +475,7 @@ See [`examples/multi-schema`](./examples/multi-schema) for a runnable demonstrat
 s := synthra.MustNew(
     synthra.WithFile("config.yaml"),
     synthra.WithTransform(func(_ context.Context, v *synthra.Configurable) error {
-        if level := v.StringOr("logLevel", ""); level != "" {
+        if level := v.GetOr("logLevel", ""); level != "" {
             return v.Set("logLevel", strings.ToLower(level))
         }
         return nil
@@ -526,7 +512,7 @@ Use `WithEnvSubstFunc` when the lookup depends on values already loaded from sou
 s := synthra.MustNew(
     synthra.WithFile("config.yaml"),
     synthra.WithEnvSubstFunc(func(_ context.Context, v *synthra.Configurable) (func(string) (string, bool), error) {
-        prefix := v.StringOr("envPrefix", "APP_")
+        prefix := v.GetOr("envPrefix", "APP_")
         return func(name string) (string, bool) {
             return os.LookupEnv(prefix + name)
         }, nil
@@ -547,12 +533,12 @@ Both can be used together. They do not overlap.
 
 `WithTransform`, `WithEnvSubstFunc`, `WithValidator`, and `WithJSONSchemaFunc` receive typed wrappers instead of a raw `map[string]any`. The wrappers give you safe, case-insensitive, typed access.
 
-- **`WithTransform`** and **`WithEnvSubstFunc`** receive `*synthra.Configurable` — the mutable view. Use `Set`, `Delete`, `Walk`, and `Raw` to modify the configuration.
-- **`WithValidator`** and **`WithJSONSchemaFunc`** receive `*synthra.Configuration` — the read-only view. Enforced at the type level: validators cannot mutate the map.
+- `WithTransform` and `WithEnvSubstFunc` receive `*Configurable`. Use `Set`, `Delete`, `Walk`, and `Raw` to change the map.
+- `WithValidator` and `WithJSONSchemaFunc` receive `*Configuration`. Validators cannot mutate the map.
 
 `Configurable` embeds `Configuration`, so all read methods are available on both types.
 
-All callbacks receive a `context.Context` as the first argument, enabling cancellation, timeouts, and tracing.
+All callbacks take `context.Context` first, so cancel, deadline, and tracing apply.
 
 ### Why typed wrappers
 
@@ -561,10 +547,9 @@ Direct map access is case-sensitive at the Go language level. If your YAML says 
 ### Reading
 
 ```go
-c.Get("metadata.name")         // any, case-insensitive
-c.Has("server.tls.enabled")    // bool
-c.String("apiVersion")         // (string, error)
-c.IntOr("server.port", 8080)   // int with default
+name, err := c.Get[string]("metadata.name") // case-insensitive
+c.Has("server.tls.enabled")                 // bool
+c.GetOr("server.port", 8080)                // int with default
 ```
 
 ### Writing (only on *Configurable)
@@ -595,7 +580,7 @@ n := v.SliceLen("environments")
 
 // Iterate map elements (non-map elements are skipped)
 for i, e := range v.EachMap("environments") {
-    fmt.Println(i, e.StringOr("name", ""))
+    fmt.Println(i, e.GetOr("name", ""))
 }
 
 // Find by field value (case-insensitive)
@@ -606,7 +591,7 @@ if env == nil {
 
 // Find with a predicate (short-circuits on first match)
 env = v.FindFunc("environments", func(e *synthra.Configurable) bool {
-    return e.IntOr("port", 0) == 443
+    return e.GetOr("port", 0) == 443
 })
 ```
 
@@ -625,7 +610,7 @@ When you must hand the underlying map to code that expects a plain `map[string]a
 ```go
 synthra.WithFile("config.yaml"),
 synthra.WithTransform(func(_ context.Context, v *synthra.Configurable) error {
-    if v.StringOr("env", "dev") == "prod" {
+    if v.GetOr("env", "dev") == "prod" {
         return v.Set("logging.level", "warn")
     }
     return nil
@@ -732,7 +717,7 @@ synthra.WithValidator(func(_ context.Context, c *synthra.Configuration) error {
     if !c.Has("server.tls") {
         return nil
     }
-    if enabled := c.BoolOr("server.tls.enabled", false); enabled {
+    if enabled := c.GetOr("server.tls.enabled", false); enabled {
         if !c.Has("server.tls.cert") || !c.Has("server.tls.key") {
             return errors.New("tls.cert and tls.key are required when tls.enabled is true")
         }
@@ -746,10 +731,10 @@ To report multiple errors at once in a single validator, use `errors.Join`:
 ```go
 synthra.WithValidator(func(_ context.Context, c *synthra.Configuration) error {
     var errs []error
-    if c.StringOr("app.env", "") == "" {
+    if c.GetOr("app.env", "") == "" {
         errs = append(errs, errors.New("app.env is required"))
     }
-    if c.IntOr("port", 0) < 1 {
+    if c.GetOr("port", 0) < 1 {
         errs = append(errs, errors.New("port must be positive"))
     }
     return errors.Join(errs...)
@@ -760,8 +745,6 @@ You can add more than one validator. Synthra runs them in order. The first error
 
 ## Reading values
 
-After `Load`, you have several ways to read values.
-
 ### Bound struct (preferred for typed code)
 
 If you used `WithBinding`, just use the struct.
@@ -770,56 +753,17 @@ If you used `WithBinding`, just use the struct.
 fmt.Println(cfg.Server.Host, cfg.Server.Port)
 ```
 
-### Strict typed methods
+### `Get` and `GetOr`
 
-These return an error when the key is missing or the value cannot be converted.
+`Get[T]` returns an error when the key is missing or the value cannot be converted. `GetOr` never returns an error. It uses the default when the key is missing, or when T is not a type the converter knows. When the key is present and T is a known type, a value that cannot be coerced yields the converter's zero (for example `0`), not the default. T comes from the type argument, or from the default value.
 
 ```go
-port, err := s.Int("server.port")
-host, err := s.String("server.host")
-debug, err := s.Bool("debug")
-rate, err := s.Float64("rate")
-timeout, err := s.Duration("timeout")
-when, err := s.Time("start_time")
-tags, err := s.StringSlice("tags")
-ports, err := s.IntSlice("ports")
-meta, err := s.StringMap("metadata")
+port, err := s.Get[int]("server.port")
+host := s.GetOr("server.host", "localhost")
+raw, err := s.Get[any]("extra")
 ```
 
 Use `errors.Is(err, synthra.ErrKeyNotFound)` to check for a missing key.
-
-### "Or" methods with a default
-
-These never return an error. They return the default when the key is missing or cannot be converted.
-
-```go
-host := s.StringOr("server.host", "localhost")
-port := s.IntOr("server.port", 8080)
-debug := s.BoolOr("debug", false)
-timeout := s.DurationOr("timeout", 30*time.Second)
-tags := s.StringSliceOr("tags", []string{"default"})
-```
-
-Other Or methods exist for `Int64`, `Float64`, `Time`, `IntSlice`, and `StringMap`. See the [API docs](https://pkg.go.dev/gopherly.dev/synthra) for the full list.
-
-### Generic `Get` and `GetOr`
-
-For type-safe access with one function, use the generic helpers:
-
-```go
-port, err := synthra.Get[int](s, "server.port")
-host := synthra.GetOr(s, "server.host", "localhost")
-```
-
-The type comes from the type parameter, or from the default value.
-
-### Raw access
-
-`Get(key)` returns the value as `any`. It returns `nil` when the key is missing.
-
-```go
-v := s.Get("server.port")  // any
-```
 
 `Values()` returns a copy of the merged map. Treat it as read-only.
 
@@ -847,9 +791,9 @@ In this example, environment variables have the highest precedence.
 Synthra keeps the casing your config sources use. If your file says `apiVersion`, the loaded map will have `apiVersion` too. Only the matching is case-insensitive: you can read the same key as `apiVersion` or `APIVERSION` and get the same value.
 
 ```go
-s.Int("server.port")  // works
-s.Int("Server.Port")  // also works
-s.Int("SERVER.PORT")  // also works
+s.Get[int]("server.port")  // works
+s.Get[int]("Server.Port")  // also works
+s.Get[int]("SERVER.PORT")  // also works
 ```
 
 Keys use dot notation: `server.port` walks into `server` and reads `port`.
@@ -944,7 +888,7 @@ func TestServer(t *testing.T) {
         "server": map[string]any{"port": 8080, "host": "127.0.0.1"},
     })
 
-    port, err := cfg.Int("server.port")
+    port, err := cfg.Get[int]("server.port")
     require.NoError(t, err)
     require.Equal(t, 8080, port)
 }
@@ -1011,12 +955,11 @@ type ConfigError struct {
 
 Pipeline step errors use the path format `"step[N]:kind"` where N is the zero-based step index and kind is `"schema"`, `"transform"`, or `"validator"`. For example, `"step[0]:schema"` means the first registered schema step failed.
 
-Use `errors.As` to read the operation:
+Use `errors.AsType` to read the operation:
 
 ```go
 if err := s.Load(ctx); err != nil {
-    var ce *synthra.ConfigError
-    if errors.As(err, &ce) {
+    if ce, ok := errors.AsType[*synthra.ConfigError](err); ok {
         log.Error("load failed", "op", ce.Op, "path", ce.Path, "err", ce.Err)
     }
     return err
@@ -1026,7 +969,7 @@ if err := s.Load(ctx); err != nil {
 Use `errors.Is` for fixed reasons:
 
 ```go
-_, err := s.Int("server.port")
+_, err := s.Get[int]("server.port")
 if errors.Is(err, synthra.ErrKeyNotFound) {
     return useDefaultPort()
 }
@@ -1034,18 +977,18 @@ if errors.Is(err, synthra.ErrKeyNotFound) {
 
 Sentinel errors:
 
-- `synthra.ErrNilConfig`: a typed accessor was called on a nil `*Synthra`.
-- `synthra.ErrKeyNotFound`: the key is missing for a strict accessor.
+- `synthra.ErrNilConfig`: `Get` was called on a nil `*Synthra` or `*Configuration`.
+- `synthra.ErrKeyNotFound`: `Get` could not resolve the path (empty, missing, or stored nil).
 - `synthra.ErrNilContext`: `Load` or `Dump` got a nil context.
 
-`New` can return a joined error when more than one option is invalid. Use `errors.As` on it the same way.
+`New` can return a joined error when more than one option is invalid. Use `errors.AsType` on it the same way.
 
 ## Thread safety
 
 A `*Synthra` is safe for use by many goroutines:
 
-- `Load` can be called many times. The internal map is replaced atomically when loading succeeds.
-- All read methods (`Get`, `String`, `Int`, `Values`, ...) hold a read lock.
+- `Load` can be called many times. Binding and the snapshot store are serialized. Source load and pipeline steps can overlap. The snapshot is replaced atomically when loading succeeds.
+- Read methods (`Get`, `GetOr`, `Values`) use the current configuration snapshot and do not take a lock.
 - `Dump` reads a snapshot of the current values, so dumpers do not block reads.
 - The bound struct is not protected. If you re-load while another goroutine reads the struct, you are responsible for synchronizing access yourself.
 

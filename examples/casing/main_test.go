@@ -35,9 +35,9 @@ func TestCasing_WithoutSchema_FirstSourceCasingWins(t *testing.T) {
 	require.NoError(t, cfg.Load(context.Background()))
 
 	// Case-insensitive access: both casings return the same value.
-	v1, err := cfg.String("ApiVersion")
+	v1, err := cfg.Get[string]("ApiVersion")
 	require.NoError(t, err)
-	v2, err := cfg.String("apiVersion")
+	v2, err := cfg.Get[string]("apiVersion")
 	require.NoError(t, err)
 	assert.Equal(t, v1, v2, "case-insensitive access must return the same value")
 	assert.Equal(t, "v2", v1, "override file value must win")
@@ -57,11 +57,11 @@ func TestCasing_WithSchema_SchemaCasingWins(t *testing.T) {
 
 	// Schema declares "apiVersion"; the mixed-case "ApiVersion" key from the
 	// base file is canonicalized to "apiVersion" before validation runs.
-	apiVer, err := cfg.String("apiVersion")
+	apiVer, err := cfg.Get[string]("apiVersion")
 	require.NoError(t, err)
 	assert.Equal(t, "v2", apiVer)
 
-	logLvl, err := cfg.String("logLevel")
+	logLvl, err := cfg.Get[string]("logLevel")
 	require.NoError(t, err)
 	assert.Equal(t, "warn", logLvl)
 }
@@ -79,7 +79,7 @@ func TestCasing_WithSchema_DefaultApplied(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	logLvl, err := cfg.String("logLevel")
+	logLvl, err := cfg.Get[string]("logLevel")
 	require.NoError(t, err)
 	assert.Equal(t, "info", logLvl, "schema default must be applied when key is absent")
 }

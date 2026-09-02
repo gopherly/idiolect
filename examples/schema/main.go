@@ -15,8 +15,8 @@
 // Package main demonstrates JSON Schema defaults and WithEnvSubst.
 //
 // config.yaml provides only required and non-default values. Synthra
-// automatically fills in missing keys from the schema "default" declarations,
-// including patternProperties defaults applied to every matching component.
+// fills missing keys from the schema "default" declarations,
+// including patternProperties defaults on every matching component.
 // WithEnvSubst then expands ${ENV} placeholders in string values.
 package main
 
@@ -56,25 +56,25 @@ func main() {
 	}
 
 	// Fields present in config.yaml
-	svc, err := cfg.String("service")
+	svc, err := cfg.Get[string]("service")
 	if err != nil {
 		log.Fatalf("get service: %v", err)
 	}
-	maxConn, err := cfg.Int("server.maxConnections")
+	maxConn, err := cfg.Get[int]("server.maxConnections")
 	if err != nil {
 		log.Fatalf("get server.maxConnections: %v", err)
 	}
 
 	// Fields filled from JSON Schema "default"
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	if err != nil {
 		log.Fatalf("get port: %v", err)
 	}
-	logLevel, err := cfg.String("logLevel")
+	logLevel, err := cfg.Get[string]("logLevel")
 	if err != nil {
 		log.Fatalf("get logLevel: %v", err)
 	}
-	timeout, err := cfg.String("server.timeout")
+	timeout, err := cfg.Get[string]("server.timeout")
 	if err != nil {
 		log.Fatalf("get server.timeout: %v", err)
 	}
@@ -83,19 +83,19 @@ func main() {
 	fmt.Printf("server: timeout=%s  max_connections=%d\n", timeout, maxConn)
 
 	// patternProperties defaults applied to each component
-	webRole, err := cfg.String("components.web.role")
+	webRole, err := cfg.Get[string]("components.web.role")
 	if err != nil {
 		log.Fatalf("get components.web.role: %v", err)
 	}
-	webReplicas, err := cfg.Int("components.web.replicas")
+	webReplicas, err := cfg.Get[int]("components.web.replicas")
 	if err != nil {
 		log.Fatalf("get components.web.replicas: %v", err)
 	}
-	workerRole, err := cfg.String("components.worker.role")
+	workerRole, err := cfg.Get[string]("components.worker.role")
 	if err != nil {
 		log.Fatalf("get components.worker.role: %v", err)
 	}
-	workerReplicas, err := cfg.Int("components.worker.replicas")
+	workerReplicas, err := cfg.Get[int]("components.worker.replicas")
 	if err != nil {
 		log.Fatalf("get components.worker.replicas: %v", err)
 	}

@@ -28,11 +28,9 @@ import (
 	"gopherly.dev/synthra/source"
 )
 
-// Option is a functional option that can be used to configure a Synthra instance.
-// Options apply to an internal config struct; the constructor validates
-// and builds the public Synthra from it.
-// Options must not be nil; passing nil results in a validation error at
-// construction.
+// Option configures a [Synthra] at construction.
+// Options apply to an internal config; [New] validates and builds the
+// public [Synthra] from it. A nil option is a validation error.
 type Option func(cfg *config)
 
 // config holds construction-time configuration. Options mutate config;
@@ -48,13 +46,9 @@ type config struct {
 	consulFactory    func(string, codec.Decoder, source.ConsulKV) (Source, error)
 }
 
-// Synthra manages configuration data loaded from multiple sources.
-// It provides thread-safe access to configuration values and supports
-// binding to structs, validation, and dumping to files.
-//
-// Synthra is the runtime object returned by New/MustNew; use it for
-// Load, typed accessors (String, Int, ...), and Dump.
-// Use [Synthra.Configuration] to obtain a lock-free, immutable point-in-time view.
+// Synthra is the runtime object returned by [New] and [MustNew].
+// Call Load, then [Synthra.Get], [Synthra.GetOr], or Dump.
+// [Synthra.Configuration] returns a lock-free snapshot.
 //
 // Synthra is safe for concurrent use by multiple goroutines.
 type Synthra struct {
@@ -120,7 +114,13 @@ func (cfg *config) build() *Synthra {
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	fmt.Println(cfg.Get("server.port"))
+//	if err := cfg.Load(context.Background()); err != nil {
+//	    log.Fatal(err)
+//	}
+//	port, err := cfg.Get[int]("server.port")
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 func New(opts ...Option) (*Synthra, error) {
 	cfg := defaultConfig()
 	for i, opt := range opts {
@@ -147,7 +147,13 @@ func New(opts ...Option) (*Synthra, error) {
 //	    synthra.WithEnv("APP_"),
 //	    synthra.WithBinding(&appCfg),
 //	)
-//	fmt.Println(cfg.Get("server.port"))
+//	if err := cfg.Load(context.Background()); err != nil {
+//	    log.Fatal(err)
+//	}
+//	port, err := cfg.Get[int]("server.port")
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 func MustNew(opts ...Option) *Synthra {
 	cfg, err := New(opts...)
 	if err != nil {
@@ -232,29 +238,22 @@ func (c *Synthra) loadSourcesSequential(ctx context.Context) (map[string]any, er
 	return newValues, nil
 }
 
-// Load loads configuration data from the registered sources and merges it
-// into the internal values map. The method executes all registered pipeline
-// steps in registration order before atomically updating the internal state.
-// Load is safe to call concurrently.
+// Load merges registered sources, runs pipeline steps in registration
+// order, then stores the result as the current snapshot. Later sources
+// override earlier ones. Binding and the snapshot store are serialized.
+// Source load and pipeline steps can overlap across concurrent Load
+// calls.
 //
-// The pipeline runs in this order:
-//  1. Load and merge all sources (later sources override earlier ones).
-//  2. Execute each registered step ([WithJSONSchema], [WithJSONSchemaFunc],
-//     [WithTransform], [WithEnvSubst], [WithValidator]) in the order they
-//     were registered.
-//  3. Decode into the bound struct ([WithBinding]), apply struct-tag defaults,
-//     and call the struct's Validate method if it implements [Validator].
+// After the merge, each registered step runs ([WithJSONSchema],
+// [WithJSONSchemaFunc], [WithTransform], [WithEnvSubst], [WithValidator]).
+// Then Load decodes into the bound struct ([WithBinding]), applies
+// struct-tag defaults, and calls Validate if the target implements
+// [Validator].
 //
-// Errors:
-//   - Returns [*ConfigError] with [OpLoad] if ctx is nil ([ErrNilContext])
-//   - Returns [*ConfigError] with [OpLoad] if any source fails to load or merge
-//   - Returns [*ConfigError] with [OpLoad] and Path "step[N]:schema" if a schema
-//     step's selector, compilation, or validation fails
-//   - Returns [*ConfigError] with [OpLoad] and Path "step[N]:transform" if a
-//     transform step returns an error
-//   - Returns [*ConfigError] with [OpLoad] and Path "step[N]:validator" if a
-//     validator step returns an error or panics
-//   - Returns [*ConfigError] with [OpLoad] if binding or struct validation fails
+// It returns a [*ConfigError] with [OpLoad] and [ErrNilContext] if ctx
+// is nil. Source, step, binding, and validation failures are also
+// [*ConfigError] with [OpLoad]. Pipeline step paths use
+// "step[N]:schema", "step[N]:transform", or "step[N]:validator".
 func (c *Synthra) Load(ctx context.Context) error {
 	if ctx == nil {
 		return NewConfigError(OpLoad, "", ErrNilContext)
@@ -310,12 +309,9 @@ func (c *Synthra) Load(ctx context.Context) error {
 	return nil
 }
 
-// Dump writes the current configuration values to the registered dumpers.
-//
-// Errors:
-//   - Returns [*ConfigError] with [OpDump] if ctx is nil ([ErrNilContext])
-//   - Returns [*ConfigError] with [OpDump] if any dumper fails to write the
-//     configuration
+// Dump writes the current snapshot to the registered dumpers.
+// It returns a [*ConfigError] with [OpDump] and [ErrNilContext] if ctx
+// is nil, or if a dumper fails.
 func (c *Synthra) Dump(ctx context.Context) error {
 	if ctx == nil {
 		return NewConfigError(OpDump, "", ErrNilContext)
@@ -339,28 +335,25 @@ func (c *Synthra) Values() *map[string]any {
 	return &m
 }
 
-// Get returns the value associated with the given key as an any type.
-// If the key is not found, it returns nil.
-func (c *Synthra) Get(key string) any {
-	if c == nil || key == "" {
-		return nil
+// Get returns the value at key as T from the current snapshot.
+// T is unconstrained; conversion behavior matches [Configuration.Get].
+// For a non-nil *Synthra this is c.Configuration().Get[T](key).
+// A nil receiver returns a [*ConfigError] wrapping [ErrNilConfig].
+func (c *Synthra) Get[T any](key string) (T, error) {
+	if c == nil {
+		var zero T
+		return zero, NewConfigError(OpGet, key, ErrNilConfig)
 	}
-	return c.Configuration().Get(key)
+	return c.Configuration().Get[T](key)
 }
 
-// requireValue returns the raw value at key for strict typed accessors.
-// It returns [ErrNilConfig] if c is nil, and an error wrapping [ErrKeyNotFound]
-// if the key is empty or not present.
-func (c *Synthra) requireValue(key string) (any, error) {
+// GetOr returns the value at key as T, or def if the key is missing
+// or c is nil. T is unconstrained; conversion behavior matches
+// [Configuration.GetOr]. It is equivalent to
+// c.Configuration().GetOr[T](key, def).
+func (c *Synthra) GetOr[T any](key string, def T) T {
 	if c == nil {
-		return nil, ErrNilConfig
+		return def
 	}
-	if key == "" {
-		return nil, fmt.Errorf("%w: empty key", ErrKeyNotFound)
-	}
-	v := c.Configuration().Get(key)
-	if v == nil {
-		return nil, fmt.Errorf("%w: %q", ErrKeyNotFound, key)
-	}
-	return v, nil
+	return c.Configuration().GetOr[T](key, def)
 }

@@ -12,35 +12,31 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package source provides configuration source implementations.
+// Package source loads configuration from files, environment variables,
+// Consul, and in-memory maps.
 //
-// Types here load data from various locations and satisfy
-// [gopherly.dev/synthra.Source] for use with [gopherly.dev/synthra.WithSource]
-// and related options.
+// Each type implements [gopherly.dev/synthra.Source] for
+// [gopherly.dev/synthra.WithSource] and related options.
 //
-// # Available Sources
+// # Sources
 //
-//   - File: Load configuration from the host file system
-//   - FileFS: Load configuration from a path inside an [io/fs.FS]
-//   - Map: In-memory map (defaults, embedded trees, tests)
-//   - OSEnvVar: Load configuration from environment variables
-//   - Consul: Load configuration from Consul key-value store
+//   - File: host file system
+//   - FileFS: a path inside an [io/fs.FS]
+//   - Map: in-memory map (defaults, tests)
+//   - OSEnvVar: environment variables
+//   - Consul: Consul key-value store
 //
 // # Example
-//
-// Creating a file source:
 //
 //	fileSource := source.NewFile("config.yaml", codec.YAML)
 //	config, err := fileSource.Load(context.Background())
 //
-// Creating an environment variable source:
-//
 //	envSource := source.NewOSEnvVar("APP_")
-//	config, err := envSource.Load(context.Background())
+//	config, err = envSource.Load(context.Background())
 //
-// Loading from an [io/fs.FS] (for example [testing/fstest.MapFS] or [embed.FS]):
+// From an [io/fs.FS] (for example [testing/fstest.MapFS] or [embed.FS]):
 //
 //	fsys := fstest.MapFS{"cfg.yaml": &fstest.MapFile{Data: []byte("k: v\n")}}
 //	fsSrc := source.NewFileFS(fsys, "cfg.yaml", codec.YAML)
-//	config, err := fsSrc.Load(context.Background())
+//	config, err = fsSrc.Load(context.Background())
 package source

@@ -28,15 +28,15 @@ import (
 func TestConfigurable_Get_ExactMatch(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"port": 8080})
-	assert.Equal(t, 8080, v.Get("port"))
+	assert.Equal(t, 8080, anyVal(t, &v.Configuration, "port"))
 }
 
 func TestConfigurable_Get_FoldMatch(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"apiVersion": "v1"})
-	assert.Equal(t, "v1", v.Get("apiversion"))
-	assert.Equal(t, "v1", v.Get("APIVERSION"))
-	assert.Equal(t, "v1", v.Get("ApiVersion"))
+	assert.Equal(t, "v1", anyVal(t, &v.Configuration, "apiversion"))
+	assert.Equal(t, "v1", anyVal(t, &v.Configuration, "APIVERSION"))
+	assert.Equal(t, "v1", anyVal(t, &v.Configuration, "ApiVersion"))
 }
 
 func TestConfigurable_Get_NestedExact(t *testing.T) {
@@ -44,7 +44,7 @@ func TestConfigurable_Get_NestedExact(t *testing.T) {
 	v := newConfigurable(map[string]any{
 		"server": map[string]any{"port": 9090},
 	})
-	assert.Equal(t, 9090, v.Get("server.port"))
+	assert.Equal(t, 9090, anyVal(t, &v.Configuration, "server.port"))
 }
 
 func TestConfigurable_Get_NestedFoldMatch(t *testing.T) {
@@ -52,28 +52,28 @@ func TestConfigurable_Get_NestedFoldMatch(t *testing.T) {
 	v := newConfigurable(map[string]any{
 		"Server": map[string]any{"Port": 9090},
 	})
-	assert.Equal(t, 9090, v.Get("server.port"))
+	assert.Equal(t, 9090, anyVal(t, &v.Configuration, "server.port"))
 }
 
 func TestConfigurable_Get_MissingKey(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"foo": "bar"})
-	assert.Nil(t, v.Get("missing"))
-	assert.Nil(t, v.Get("foo.missing"))
-	assert.Nil(t, v.Get("missing.nested"))
+	assert.False(t, v.Has("missing"))
+	assert.False(t, v.Has("foo.missing"))
+	assert.False(t, v.Has("missing.nested"))
 }
 
 func TestConfigurable_Get_LiteralDotKey(t *testing.T) {
 	t.Parallel()
 	// A key that literally contains a dot takes precedence over traversal.
 	v := newConfigurable(map[string]any{"a.b": "literal"})
-	assert.Equal(t, "literal", v.Get("a.b"))
+	assert.Equal(t, "literal", anyVal(t, &v.Configuration, "a.b"))
 }
 
 func TestConfigurable_Get_EmptyValues(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(nil)
-	assert.Nil(t, v.Get("anything"))
+	assert.False(t, v.Has("anything"))
 }
 
 func TestConfigurable_Has_ExistingKey(t *testing.T) {
@@ -87,6 +87,35 @@ func TestConfigurable_Has_MissingKey(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"host": "localhost"})
 	assert.False(t, v.Has("port"))
+}
+
+func TestConfigurable_StoredNil(t *testing.T) {
+	t.Parallel()
+	v := newConfigurable(map[string]any{
+		"empty": nil,
+		"db":    map[string]any{"host": nil},
+	})
+	tests := []struct {
+		name       string
+		path       string
+		wantInKeys bool
+	}{
+		{"top-level nil", "empty", true},
+		{"nested nil", "db.host", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.False(t, v.Has(tt.path))
+			_, err := v.Get[string](tt.path)
+			require.ErrorIs(t, err, ErrKeyNotFound)
+			assert.Equal(t, "fallback", v.GetOr(tt.path, "fallback"))
+			if tt.wantInKeys {
+				assert.Contains(t, v.Keys(), tt.path)
+			}
+		})
+	}
 }
 
 func TestConfigurable_Has_NestedKey(t *testing.T) {
@@ -103,7 +132,7 @@ func TestConfigurable_Set_TopLevelNew(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(nil)
 	require.NoError(t, v.Set("port", 8080))
-	assert.Equal(t, 8080, v.Get("port"))
+	assert.Equal(t, 8080, anyVal(t, &v.Configuration, "port"))
 }
 
 func TestConfigurable_Set_TopLevelOverwrite(t *testing.T) {
@@ -111,14 +140,14 @@ func TestConfigurable_Set_TopLevelOverwrite(t *testing.T) {
 	v := newConfigurable(map[string]any{"port": 8080})
 	require.NoError(t, v.Set("PORT", 9090))
 	// Key casing is preserved as-is for the matching key.
-	assert.Equal(t, 9090, v.Get("port"))
+	assert.Equal(t, 9090, anyVal(t, &v.Configuration, "port"))
 }
 
 func TestConfigurable_Set_CreatesIntermediateMaps(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(nil)
 	require.NoError(t, v.Set("server.port", 1234))
-	assert.Equal(t, 1234, v.Get("server.port"))
+	assert.Equal(t, 1234, anyVal(t, &v.Configuration, "server.port"))
 }
 
 func TestConfigurable_Set_ErrorOnNonMapIntermediate(t *testing.T) {
@@ -133,8 +162,8 @@ func TestConfigurable_Set_ThenGetViaDifferentCase(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(nil)
 	require.NoError(t, v.Set("LogLevel", "info"))
-	assert.Equal(t, "info", v.Get("loglevel"))
-	assert.Equal(t, "info", v.Get("LOGLEVEL"))
+	assert.Equal(t, "info", anyVal(t, &v.Configuration, "loglevel"))
+	assert.Equal(t, "info", anyVal(t, &v.Configuration, "LOGLEVEL"))
 }
 
 func TestConfigurable_Delete_MissingKey(t *testing.T) {
@@ -147,14 +176,14 @@ func TestConfigurable_Delete_ExistingKey(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"foo": "bar"})
 	assert.True(t, v.Delete("foo"))
-	assert.Nil(t, v.Get("foo"))
+	assert.False(t, v.Has("foo"))
 }
 
 func TestConfigurable_Delete_FoldMatch(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"apiVersion": "v1"})
 	assert.True(t, v.Delete("apiversion"))
-	assert.Nil(t, v.Get("apiVersion"))
+	assert.False(t, v.Has("apiVersion"))
 }
 
 func TestConfigurable_Delete_NestedKey(t *testing.T) {
@@ -163,8 +192,8 @@ func TestConfigurable_Delete_NestedKey(t *testing.T) {
 		"db": map[string]any{"host": "localhost", "port": 5432},
 	})
 	assert.True(t, v.Delete("db.port"))
-	assert.Nil(t, v.Get("db.port"))
-	assert.Equal(t, "localhost", v.Get("db.host"))
+	assert.False(t, v.Has("db.port"))
+	assert.Equal(t, "localhost", anyVal(t, &v.Configuration, "db.host"))
 }
 
 func TestConfigurable_Keys_TopLevel(t *testing.T) {
@@ -213,7 +242,7 @@ func TestConfigurable_Walk_ReplacesValue(t *testing.T) {
 		}
 		return nil, false
 	})
-	assert.Equal(t, "DEBUG-replaced", v.Get("level"))
+	assert.Equal(t, "DEBUG-replaced", anyVal(t, &v.Configuration, "level"))
 }
 
 func TestConfigurable_Walk_SliceIndexFormat(t *testing.T) {
@@ -244,11 +273,11 @@ func TestConfigurable_Raw_ReturnsSameMap(t *testing.T) {
 	assert.Equal(t, m, v.Raw())
 }
 
-func TestConfigurable_Raw_MutationsVisibleThroughValues(t *testing.T) {
+func TestConfigurable_Raw_MutationsVisibleThroughGet(t *testing.T) {
 	t.Parallel()
 	v := newConfigurable(map[string]any{"a": 1})
 	v.Raw()["b"] = 2
-	assert.Equal(t, 2, v.Get("b"))
+	assert.Equal(t, 2, anyVal(t, &v.Configuration, "b"))
 }
 
 func TestConfigurable_Set_VisibleThroughRaw(t *testing.T) {
@@ -258,298 +287,249 @@ func TestConfigurable_Set_VisibleThroughRaw(t *testing.T) {
 	assert.Equal(t, "val", v.Raw()["key"])
 }
 
-func TestConfigurable_String_ExistingKey(t *testing.T) {
+func TestConfigurable_Get(t *testing.T) {
 	t.Parallel()
-	v := newConfigurable(map[string]any{"msg": "hello"})
-	got, err := v.String("msg")
-	require.NoError(t, err)
-	assert.Equal(t, "hello", got)
+
+	ts := time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		conf map[string]any
+		get  func(*Configurable) (any, error)
+		want any
+	}{
+		{
+			name: "string",
+			conf: map[string]any{"msg": "hello"},
+			get:  func(c *Configurable) (any, error) { return c.Get[string]("msg") },
+			want: "hello",
+		},
+		{
+			name: "int from string",
+			conf: map[string]any{"port": "8080"},
+			get:  func(c *Configurable) (any, error) { return c.Get[int]("port") },
+			want: 8080,
+		},
+		{
+			name: "int64",
+			conf: map[string]any{"big": int64(1e12)},
+			get:  func(c *Configurable) (any, error) { return c.Get[int64]("big") },
+			want: int64(1e12),
+		},
+		{
+			name: "float64",
+			conf: map[string]any{"ratio": 0.5},
+			get:  func(c *Configurable) (any, error) { return c.Get[float64]("ratio") },
+			want: 0.5,
+		},
+		{
+			name: "bool",
+			conf: map[string]any{"debug": true},
+			get:  func(c *Configurable) (any, error) { return c.Get[bool]("debug") },
+			want: true,
+		},
+		{
+			name: "duration",
+			conf: map[string]any{"timeout": "30s"},
+			get:  func(c *Configurable) (any, error) { return c.Get[time.Duration]("timeout") },
+			want: 30 * time.Second,
+		},
+		{
+			name: "time",
+			conf: map[string]any{"ts": "2023-01-01T12:00:00Z"},
+			get:  func(c *Configurable) (any, error) { return c.Get[time.Time]("ts") },
+			want: ts,
+		},
+		{
+			name: "string slice",
+			conf: map[string]any{"tags": []any{"a", "b", "c"}},
+			get:  func(c *Configurable) (any, error) { return c.Get[[]string]("tags") },
+			want: []string{"a", "b", "c"},
+		},
+		{
+			name: "int slice",
+			conf: map[string]any{"ports": []any{80, 443, 8080}},
+			get:  func(c *Configurable) (any, error) { return c.Get[[]int]("ports") },
+			want: []int{80, 443, 8080},
+		},
+		{
+			name: "string map string",
+			conf: map[string]any{"labels": map[string]any{"env": "prod", "region": "eu"}},
+			get:  func(c *Configurable) (any, error) { return c.Get[map[string]string]("labels") },
+			want: map[string]string{"env": "prod", "region": "eu"},
+		},
+		{
+			name: "string map",
+			conf: map[string]any{"labels": map[string]any{"env": "prod"}},
+			get:  func(c *Configurable) (any, error) { return c.Get[map[string]any]("labels") },
+			want: map[string]any{"env": "prod"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tt.get(newConfigurable(tt.conf))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
-func TestConfigurable_String_MissingKey(t *testing.T) {
+func TestConfigurable_Get_Missing(t *testing.T) {
 	t.Parallel()
+
 	v := newConfigurable(nil)
-	_, err := v.String("missing")
-	require.Error(t, err)
+	tests := []struct {
+		name string
+		get  func(*Configurable) (any, error)
+	}{
+		{"string", func(c *Configurable) (any, error) { return c.Get[string]("missing") }},
+		{"int", func(c *Configurable) (any, error) { return c.Get[int]("missing") }},
+		{"int64", func(c *Configurable) (any, error) { return c.Get[int64]("missing") }},
+		{"float64", func(c *Configurable) (any, error) { return c.Get[float64]("missing") }},
+		{"bool", func(c *Configurable) (any, error) { return c.Get[bool]("missing") }},
+		{"duration", func(c *Configurable) (any, error) { return c.Get[time.Duration]("missing") }},
+		{"time", func(c *Configurable) (any, error) { return c.Get[time.Time]("missing") }},
+		{"string slice", func(c *Configurable) (any, error) { return c.Get[[]string]("missing") }},
+		{"int slice", func(c *Configurable) (any, error) { return c.Get[[]int]("missing") }},
+		{"string map", func(c *Configurable) (any, error) { return c.Get[map[string]any]("missing") }},
+		{"string map string", func(c *Configurable) (any, error) { return c.Get[map[string]string]("missing") }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tt.get(v)
+			require.ErrorIs(t, err, ErrKeyNotFound)
+		})
+	}
 }
 
-func TestConfigurable_StringOr_Default(t *testing.T) {
+func TestConfigurable_Get_WrongType(t *testing.T) {
 	t.Parallel()
-	v := newConfigurable(nil)
-	assert.Equal(t, "default", v.StringOr("missing", "default"))
-}
 
-func TestConfigurable_Int_ParseString(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"port": "8080"})
-	got, err := v.Int("port")
-	require.NoError(t, err)
-	assert.Equal(t, 8080, got)
-}
-
-func TestConfigurable_Int_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.Int("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_IntOr_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.Equal(t, 9090, v.IntOr("missing", 9090))
-}
-
-func TestConfigurable_Int64_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"big": int64(1e12)})
-	got, err := v.Int64("big")
-	require.NoError(t, err)
-	assert.Equal(t, int64(1e12), got)
-}
-
-func TestConfigurable_Float64_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"ratio": 0.5})
-	got, err := v.Float64("ratio")
-	require.NoError(t, err)
-	assert.InDelta(t, 0.5, got, 0.0001)
-}
-
-func TestConfigurable_Bool_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"debug": true})
-	got, err := v.Bool("debug")
-	require.NoError(t, err)
-	assert.True(t, got)
-}
-
-func TestConfigurable_BoolOr_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.True(t, v.BoolOr("missing", true))
-}
-
-func TestConfigurable_Duration_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"timeout": "30s"})
-	got, err := v.Duration("timeout")
-	require.NoError(t, err)
-	assert.Equal(t, 30*time.Second, got)
-}
-
-func TestConfigurable_DurationOr_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.Equal(t, time.Minute, v.DurationOr("missing", time.Minute))
-}
-
-func TestConfigurable_Time_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"ts": "2023-01-01T12:00:00Z"})
-	got, err := v.Time("ts")
-	require.NoError(t, err)
-	assert.Equal(t, time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC), got)
-}
-
-func TestConfigurable_StringSlice_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"tags": []any{"a", "b", "c"}})
-	got, err := v.StringSlice("tags")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"a", "b", "c"}, got)
-}
-
-func TestConfigurable_IntSlice_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"ports": []any{80, 443, 8080}})
-	got, err := v.IntSlice("ports")
-	require.NoError(t, err)
-	assert.Equal(t, []int{80, 443, 8080}, got)
-}
-
-func TestConfigurable_StringMap_Value(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"labels": map[string]any{"env": "prod", "region": "eu"}})
-	got, err := v.StringMapString("labels")
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"env": "prod", "region": "eu"}, got)
-}
-
-func TestConfigurable_TypedAccessors_WrongType(t *testing.T) {
-	t.Parallel()
 	v := newConfigurable(map[string]any{"nested": map[string]any{"a": 1}})
+	tests := []struct {
+		name string
+		get  func(*Configurable) (any, error)
+	}{
+		{"int", func(c *Configurable) (any, error) { return c.Get[int]("nested") }},
+		{"bool", func(c *Configurable) (any, error) { return c.Get[bool]("nested") }},
+	}
 
-	_, err := v.Int("nested")
-	require.Error(t, err)
-
-	_, err = v.Bool("nested")
-	require.Error(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tt.get(v)
+			require.Error(t, err)
+		})
+	}
 }
 
-func TestConfigurable_IntOr_Found(t *testing.T) {
+func TestConfigurable_GetOr(t *testing.T) {
 	t.Parallel()
-	v := newConfigurable(map[string]any{"port": 3000})
-	assert.Equal(t, 3000, v.IntOr("port", 9090))
+
+	ts := time.Date(2023, 6, 15, 10, 0, 0, 0, time.UTC)
+	defTime := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		conf map[string]any
+		get  func(*Configurable) any
+		want any
+	}{
+		{
+			name: "int",
+			conf: map[string]any{"port": 3000},
+			get:  func(c *Configurable) any { return c.GetOr("port", 9090) },
+			want: 3000,
+		},
+		{
+			name: "int64",
+			conf: map[string]any{"n": int64(42)},
+			get:  func(c *Configurable) any { return c.GetOr("n", int64(0)) },
+			want: int64(42),
+		},
+		{
+			name: "float64",
+			conf: map[string]any{"r": 0.25},
+			get:  func(c *Configurable) any { return c.GetOr("r", 1.0) },
+			want: 0.25,
+		},
+		{
+			name: "bool",
+			conf: map[string]any{"flag": false},
+			get:  func(c *Configurable) any { return c.GetOr("flag", true) },
+			want: false,
+		},
+		{
+			name: "duration",
+			conf: map[string]any{"ttl": "2m"},
+			get:  func(c *Configurable) any { return c.GetOr("ttl", time.Hour) },
+			want: 2 * time.Minute,
+		},
+		{
+			name: "time",
+			conf: map[string]any{"ts": "2023-06-15T10:00:00Z"},
+			get:  func(c *Configurable) any { return c.GetOr("ts", defTime) },
+			want: ts,
+		},
+		{
+			name: "string slice",
+			conf: map[string]any{"tags": []any{"x", "y"}},
+			get:  func(c *Configurable) any { return c.GetOr[[]string]("tags", nil) },
+			want: []string{"x", "y"},
+		},
+		{
+			name: "int slice",
+			conf: map[string]any{"ports": []any{80, 443}},
+			get:  func(c *Configurable) any { return c.GetOr[[]int]("ports", nil) },
+			want: []int{80, 443},
+		},
+		{
+			name: "string map",
+			conf: map[string]any{"m": map[string]any{"a": "b"}},
+			get:  func(c *Configurable) any { return c.GetOr[map[string]any]("m", nil) },
+			want: map[string]any{"a": "b"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.get(newConfigurable(tt.conf)))
+		})
+	}
 }
 
-func TestConfigurable_Int64_Missing(t *testing.T) {
+func TestConfigurable_GetOr_Default(t *testing.T) {
 	t.Parallel()
+
 	v := newConfigurable(nil)
-	_, err := v.Int64("missing")
-	require.Error(t, err)
-}
+	defTime := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	defMap := map[string]any{"x": "y"}
+	tests := []struct {
+		name string
+		get  func(*Configurable) any
+		want any
+	}{
+		{"string", func(c *Configurable) any { return c.GetOr("missing", "default") }, "default"},
+		{"int", func(c *Configurable) any { return c.GetOr("missing", 9090) }, 9090},
+		{"int64", func(c *Configurable) any { return c.GetOr("missing", int64(99)) }, int64(99)},
+		{"float64", func(c *Configurable) any { return c.GetOr("missing", 1.5) }, 1.5},
+		{"bool", func(c *Configurable) any { return c.GetOr("missing", true) }, true},
+		{"duration", func(c *Configurable) any { return c.GetOr("missing", time.Minute) }, time.Minute},
+		{"time", func(c *Configurable) any { return c.GetOr("missing", defTime) }, defTime},
+		{"string slice", func(c *Configurable) any { return c.GetOr("missing", []string{"a"}) }, []string{"a"}},
+		{"int slice", func(c *Configurable) any { return c.GetOr("missing", []int{1, 2}) }, []int{1, 2}},
+		{"string map", func(c *Configurable) any { return c.GetOr("missing", defMap) }, defMap},
+	}
 
-func TestConfigurable_Int64Or_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"n": int64(42)})
-	assert.Equal(t, int64(42), v.Int64Or("n", 0))
-}
-
-func TestConfigurable_Int64Or_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.Equal(t, int64(99), v.Int64Or("missing", 99))
-}
-
-func TestConfigurable_Float64_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.Float64("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_Float64Or_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"r": 0.25})
-	assert.InDelta(t, 0.25, v.Float64Or("r", 1.0), 0.0001)
-}
-
-func TestConfigurable_Float64Or_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.InDelta(t, 1.5, v.Float64Or("missing", 1.5), 0.0001)
-}
-
-func TestConfigurable_Bool_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.Bool("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_BoolOr_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"flag": false})
-	assert.False(t, v.BoolOr("flag", true))
-}
-
-func TestConfigurable_Duration_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.Duration("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_DurationOr_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"ttl": "2m"})
-	assert.Equal(t, 2*time.Minute, v.DurationOr("ttl", time.Hour))
-}
-
-func TestConfigurable_Time_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.Time("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_TimeOr_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"ts": "2023-06-15T10:00:00Z"})
-	def := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	got := v.TimeOr("ts", def)
-	assert.Equal(t, 2023, got.Year())
-}
-
-func TestConfigurable_TimeOr_Default(t *testing.T) {
-	t.Parallel()
-	def := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	v := newConfigurable(nil)
-	assert.Equal(t, def, v.TimeOr("missing", def))
-}
-
-func TestConfigurable_StringSlice_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.StringSlice("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_StringSliceOr_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"tags": []any{"x", "y"}})
-	assert.Equal(t, []string{"x", "y"}, v.StringSliceOr("tags", nil))
-}
-
-func TestConfigurable_StringSliceOr_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.Equal(t, []string{"a"}, v.StringSliceOr("missing", []string{"a"}))
-}
-
-func TestConfigurable_IntSlice_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.IntSlice("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_IntSliceOr_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"ports": []any{80, 443}})
-	assert.Equal(t, []int{80, 443}, v.IntSliceOr("ports", nil))
-}
-
-func TestConfigurable_IntSliceOr_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	assert.Equal(t, []int{1, 2}, v.IntSliceOr("missing", []int{1, 2}))
-}
-
-func TestConfigurable_StringMap_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"labels": map[string]any{"env": "prod"}})
-	got, err := v.StringMap("labels")
-	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"env": "prod"}, got)
-}
-
-func TestConfigurable_StringMap_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.StringMap("missing")
-	require.Error(t, err)
-}
-
-func TestConfigurable_StringMapOr_Found(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(map[string]any{"m": map[string]any{"a": "b"}})
-	assert.Equal(t, map[string]any{"a": "b"}, v.StringMapOr("m", nil))
-}
-
-func TestConfigurable_StringMapOr_Default(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	def := map[string]any{"x": "y"}
-	assert.Equal(t, def, v.StringMapOr("missing", def))
-}
-
-func TestConfigurable_StringMapString_Missing(t *testing.T) {
-	t.Parallel()
-	v := newConfigurable(nil)
-	_, err := v.StringMapString("missing")
-	require.Error(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.get(v))
+		})
+	}
 }
 
 func TestConfigurable_Has_LiteralDotKey(t *testing.T) {
@@ -602,7 +582,7 @@ func TestConfigurable_Walk_ReplacesSliceElement(t *testing.T) {
 		}
 		return nil, false
 	})
-	got, err := v.StringSlice("tags")
+	got, err := v.Get[[]string]("tags")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"new"}, got)
 }

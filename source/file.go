@@ -23,18 +23,14 @@ import (
 	"gopherly.dev/synthra/codec"
 )
 
-// File represents a configuration source that loads data from a file or
-// byte content.
-// It supports loading from file paths or directly from byte slices.
+// File loads configuration from a path or from bytes.
 type File struct {
 	path    string
 	data    []byte
 	decoder codec.Decoder
 }
 
-// NewFile creates a new File source that loads configuration from the
-// specified file path.
-// The decoder parameter determines how the file content is parsed.
+// NewFile returns a File that reads path using decoder.
 func NewFile(path string, decoder codec.Decoder) *File {
 	return &File{
 		path:    path,
@@ -42,10 +38,7 @@ func NewFile(path string, decoder codec.Decoder) *File {
 	}
 }
 
-// NewFileContent creates a new File source that loads configuration from
-// the provided byte slice.
-// This is useful for loading configuration from embedded content or
-// dynamically generated data.
+// NewFileContent returns a File that decodes data.
 func NewFileContent(data []byte, decoder codec.Decoder) *File {
 	return &File{
 		data:    data,
@@ -53,14 +46,10 @@ func NewFileContent(data []byte, decoder codec.Decoder) *File {
 	}
 }
 
-// Load reads the configuration file and decodes its contents into a
-// map[string]any.
-// If the File was created with NewFile, it reads from the file system.
-// If the File was created with NewFileContent, it uses the provided byte content.
-//
-// Errors:
-//   - Returns error if the file cannot be read (NewFile only)
-//   - Returns error if decoding fails
+// Load reads the configuration file and decodes it into a map.
+// NewFile reads from the file system. NewFileContent uses the
+// stored bytes. It returns an error if the file cannot be read
+// or decoding fails.
 func (f *File) Load(context.Context) (map[string]any, error) {
 	var err error
 

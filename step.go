@@ -22,8 +22,8 @@ import (
 // step is the internal interface for a single pipeline stage. Every entry in
 // Synthra.steps implements this interface. Steps are executed in the order
 // they were registered, after all sources are merged. The ctx passed to run
-// is the same context passed to [Synthra.Load], enabling cancellation,
-// timeouts, and tracing inside pipeline callbacks.
+// is the same context passed to [Synthra.Load], so cancel, deadline,
+// and tracing reach pipeline callbacks.
 type step interface {
 	run(ctx context.Context, values map[string]any) (map[string]any, error)
 	// kind returns a short label used in error path strings ("schema",

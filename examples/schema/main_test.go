@@ -44,16 +44,16 @@ func TestSchemaDefaults_TopLevelFields(t *testing.T) {
 	cfg := loadConfig(t)
 
 	// Explicitly set in config.yaml
-	svc, err := cfg.String("service")
+	svc, err := cfg.Get[string]("service")
 	require.NoError(t, err)
 	assert.Equal(t, "my-app", svc)
 
 	// Filled from schema "default"
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 8080, port)
 
-	logLevel, err := cfg.String("logLevel")
+	logLevel, err := cfg.Get[string]("logLevel")
 	require.NoError(t, err)
 	assert.Equal(t, "info", logLevel)
 }
@@ -62,12 +62,12 @@ func TestSchemaDefaults_NestedObject(t *testing.T) {
 	cfg := loadConfig(t)
 
 	// Set in config.yaml
-	maxConn, err := cfg.Int("server.maxConnections")
+	maxConn, err := cfg.Get[int]("server.maxConnections")
 	require.NoError(t, err)
 	assert.Equal(t, 50, maxConn)
 
 	// Filled from schema "default"
-	timeout, err := cfg.String("server.timeout")
+	timeout, err := cfg.Get[string]("server.timeout")
 	require.NoError(t, err)
 	assert.Equal(t, "30s", timeout)
 }
@@ -76,20 +76,20 @@ func TestSchemaDefaults_PatternProperties(t *testing.T) {
 	cfg := loadConfig(t)
 
 	// web component: only image specified; role and replicas from schema defaults
-	webRole, err := cfg.String("components.web.role")
+	webRole, err := cfg.Get[string]("components.web.role")
 	require.NoError(t, err)
 	assert.Equal(t, "service", webRole)
 
-	webReplicas, err := cfg.Int("components.web.replicas")
+	webReplicas, err := cfg.Get[int]("components.web.replicas")
 	require.NoError(t, err)
 	assert.Equal(t, 1, webReplicas)
 
 	// worker component: role and replicas explicitly set, overriding defaults
-	workerRole, err := cfg.String("components.worker.role")
+	workerRole, err := cfg.Get[string]("components.worker.role")
 	require.NoError(t, err)
 	assert.Equal(t, "worker", workerRole)
 
-	workerReplicas, err := cfg.Int("components.worker.replicas")
+	workerReplicas, err := cfg.Get[int]("components.worker.replicas")
 	require.NoError(t, err)
 	assert.Equal(t, 3, workerReplicas)
 }

@@ -19,19 +19,16 @@ import (
 	"iter"
 	"maps"
 	"strings"
-	"time"
-
-	"github.com/spf13/cast"
 )
 
 // Configuration is the public, immutable read view of the merged configuration.
 // It is returned by [Synthra.Configuration] and also embedded inside the
 // mutable [Configurable] that pipeline callbacks receive.
 //
-// All accessor methods are case-insensitive and use dot-notation for nested
-// paths. Every *Or method is nil-safe: calling it on a nil *Configuration
-// returns the supplied default rather than panicking. Strict (non-Or) accessors
-// return [ErrNilConfig] on a nil receiver.
+// All accessors are case-insensitive and use dot-notation for nested paths.
+// [Configuration.GetOr] is nil-safe: calling it on a nil *Configuration
+// returns the supplied default rather than panicking. [Configuration.Get]
+// returns [ErrNilConfig] on a nil receiver.
 type Configuration struct {
 	m map[string]any
 }
@@ -70,28 +67,10 @@ func lookupPath(m map[string]any, path string) any {
 	return current[k]
 }
 
-// hasPath reports whether a dot-separated path exists in the map.
+// hasPath reports whether path has a non-nil value. A stored nil is
+// treated as missing, matching [Configuration.Get].
 func hasPath(m map[string]any, path string) bool {
-	if findKeyFold(m, path) != "" {
-		return true
-	}
-	segments := strings.Split(path, ".")
-	if len(segments) == 1 {
-		return false
-	}
-	current := m
-	for _, seg := range segments[:len(segments)-1] {
-		k := findKeyFold(current, seg)
-		if k == "" {
-			return false
-		}
-		nested, ok := current[k].(map[string]any)
-		if !ok {
-			return false
-		}
-		current = nested
-	}
-	return findKeyFold(current, segments[len(segments)-1]) != ""
+	return lookupPath(m, path) != nil
 }
 
 // requirePath returns the raw value at path or an error wrapping ErrKeyNotFound.
@@ -103,15 +82,63 @@ func requirePath(m map[string]any, path string) (any, error) {
 	return raw, nil
 }
 
-// Get returns the raw value at path or nil if no key matches.
-func (c *Configuration) Get(path string) any {
+// Get returns the value at path as T.
+// T is unconstrained. An exact type match is used first. If the stored
+// value is not T, [github.com/spf13/cast] converts primitives, slices,
+// maps, [time.Duration], and [time.Time].
+//
+// It returns [ErrNilConfig] if c is nil. It returns an error wrapping
+// [ErrKeyNotFound] if path is empty or missing. A stored nil is treated
+// as missing. A failed conversion is a [*ConfigError] with [OpGet].
+func (c *Configuration) Get[T any](path string) (T, error) {
+	var zero T
 	if c == nil {
-		return nil
+		return zero, NewConfigError(OpGet, path, ErrNilConfig)
 	}
-	return lookupPath(c.m, path)
+	if path == "" {
+		return zero, fmt.Errorf("%w: empty key", ErrKeyNotFound)
+	}
+	raw, err := requirePath(c.m, path)
+	if err != nil {
+		return zero, err
+	}
+	if typed, ok := raw.(T); ok {
+		return typed, nil
+	}
+	converted, convErr := convertToTypeE[T](raw)
+	if convErr != nil {
+		return zero, NewConfigError(OpGet, path, convErr)
+	}
+	return converted, nil
 }
 
-// Has reports whether path exists in the configuration.
+// GetOr returns the value at path as T, or def if c is nil or path is
+// missing. A stored nil is treated as missing.
+//
+// When path exists and T is a type [github.com/spf13/cast] can convert,
+// a value that cannot be coerced yields the cast zero (for example 0),
+// not def. When T is not a cast-supported type, GetOr returns def.
+// T is inferred from def when the type argument is omitted.
+func (c *Configuration) GetOr[T any](path string, def T) T {
+	if c == nil {
+		return def
+	}
+	raw := lookupPath(c.m, path)
+	if raw == nil {
+		return def
+	}
+	if typed, ok := raw.(T); ok {
+		return typed
+	}
+	converted, ok := convertToType[T](raw)
+	if ok {
+		return converted
+	}
+	return def
+}
+
+// Has reports whether path has a non-nil value.
+// A missing path and a stored nil are both false, matching [Get].
 func (c *Configuration) Has(path string) bool {
 	if c == nil {
 		return false
@@ -119,7 +146,8 @@ func (c *Configuration) Has(path string) bool {
 	return hasPath(c.m, path)
 }
 
-// Keys returns the top-level keys in their stored casing.
+// Keys returns the top-level names in their stored casing.
+// A key whose value is nil is still listed; [Has] is false for that path.
 func (c *Configuration) Keys() []string {
 	if c == nil {
 		return nil
@@ -137,266 +165,6 @@ func (c *Configuration) Raw() map[string]any {
 		return nil
 	}
 	return maps.Clone(c.m)
-}
-
-// String returns the value at path as a string.
-func (c *Configuration) String(path string) (string, error) {
-	if c == nil {
-		return "", NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return "", err
-	}
-	return cast.ToStringE(raw)
-}
-
-// StringOr returns the value at path as a string, or def if not found
-// or nil receiver.
-func (c *Configuration) StringOr(path, def string) string {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToString(raw)
-}
-
-// Int returns the value at path as an int.
-func (c *Configuration) Int(path string) (int, error) {
-	if c == nil {
-		return 0, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return 0, err
-	}
-	return cast.ToIntE(raw)
-}
-
-// IntOr returns the value at path as an int, or def if not found or nil receiver.
-func (c *Configuration) IntOr(path string, def int) int {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToInt(raw)
-}
-
-// Int64 returns the value at path as an int64.
-func (c *Configuration) Int64(path string) (int64, error) {
-	if c == nil {
-		return 0, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return 0, err
-	}
-	return cast.ToInt64E(raw)
-}
-
-// Int64Or returns the value at path as an int64, or def if not found
-// or nil receiver.
-func (c *Configuration) Int64Or(path string, def int64) int64 {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToInt64(raw)
-}
-
-// Float64 returns the value at path as a float64.
-func (c *Configuration) Float64(path string) (float64, error) {
-	if c == nil {
-		return 0, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return 0, err
-	}
-	return cast.ToFloat64E(raw)
-}
-
-// Float64Or returns the value at path as a float64, or def if not
-// found or nil receiver.
-func (c *Configuration) Float64Or(path string, def float64) float64 {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToFloat64(raw)
-}
-
-// Bool returns the value at path as a bool.
-func (c *Configuration) Bool(path string) (bool, error) {
-	if c == nil {
-		return false, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return false, err
-	}
-	return cast.ToBoolE(raw)
-}
-
-// BoolOr returns the value at path as a bool, or def if not found or nil receiver.
-func (c *Configuration) BoolOr(path string, def bool) bool {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToBool(raw)
-}
-
-// Duration returns the value at path as a [time.Duration].
-func (c *Configuration) Duration(path string) (time.Duration, error) {
-	if c == nil {
-		return 0, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return 0, err
-	}
-	return cast.ToDurationE(raw)
-}
-
-// DurationOr returns the value at path as a [time.Duration], or def
-// if not found or nil receiver.
-func (c *Configuration) DurationOr(path string, def time.Duration) time.Duration {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToDuration(raw)
-}
-
-// Time returns the value at path as a [time.Time].
-func (c *Configuration) Time(path string) (time.Time, error) {
-	if c == nil {
-		return time.Time{}, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return cast.ToTimeE(raw)
-}
-
-// TimeOr returns the value at path as a [time.Time], or def if not
-// found or nil receiver.
-func (c *Configuration) TimeOr(path string, def time.Time) time.Time {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToTime(raw)
-}
-
-// StringSlice returns the value at path as a []string.
-func (c *Configuration) StringSlice(path string) ([]string, error) {
-	if c == nil {
-		return nil, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return nil, err
-	}
-	return cast.ToStringSliceE(raw)
-}
-
-// StringSliceOr returns the value at path as a []string, or def if
-// not found or nil receiver.
-func (c *Configuration) StringSliceOr(path string, def []string) []string {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToStringSlice(raw)
-}
-
-// IntSlice returns the value at path as a []int.
-func (c *Configuration) IntSlice(path string) ([]int, error) {
-	if c == nil {
-		return nil, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return nil, err
-	}
-	return cast.ToIntSliceE(raw)
-}
-
-// IntSliceOr returns the value at path as a []int, or def if not
-// found or nil receiver.
-func (c *Configuration) IntSliceOr(path string, def []int) []int {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToIntSlice(raw)
-}
-
-// StringMap returns the value at path as a map[string]any.
-func (c *Configuration) StringMap(path string) (map[string]any, error) {
-	if c == nil {
-		return nil, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return nil, err
-	}
-	return cast.ToStringMapE(raw)
-}
-
-// StringMapOr returns the value at path as a map[string]any, or def
-// if not found or nil receiver.
-func (c *Configuration) StringMapOr(path string, def map[string]any) map[string]any {
-	if c == nil {
-		return def
-	}
-	raw := lookupPath(c.m, path)
-	if raw == nil {
-		return def
-	}
-	return cast.ToStringMap(raw)
-}
-
-// StringMapString returns the value at path as a map[string]string.
-func (c *Configuration) StringMapString(path string) (map[string]string, error) {
-	if c == nil {
-		return nil, NewConfigError(OpGet, path, ErrNilConfig)
-	}
-	raw, err := requirePath(c.m, path)
-	if err != nil {
-		return nil, err
-	}
-	return cast.ToStringMapStringE(raw)
 }
 
 // SliceLen returns the length of the slice at path.
@@ -441,7 +209,7 @@ func (c *Configuration) EachMap(path string) iter.Seq2[int, *Configuration] {
 // FindFunc returns the first map element at path for which pred returns true,
 // or nil if no element matches. Non-map elements in the slice are skipped.
 // Because the returned *Configuration shares the underlying map, nil-safe
-// *Or methods on it compose cleanly without guards.
+// [Configuration.GetOr] calls on it compose cleanly without guards.
 func (c *Configuration) FindFunc(path string, pred func(*Configuration) bool) *Configuration {
 	for _, entry := range c.EachMap(path) {
 		if pred(entry) {
@@ -455,6 +223,6 @@ func (c *Configuration) FindFunc(path string, pred func(*Configuration) bool) *C
 // (case-insensitive). Returns nil if no element matches.
 func (c *Configuration) Find(path, field, match string) *Configuration {
 	return c.FindFunc(path, func(e *Configuration) bool {
-		return e.StringOr(field, "") == match
+		return e.GetOr(field, "") == match
 	})
 }

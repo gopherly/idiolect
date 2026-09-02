@@ -16,8 +16,8 @@
 // merged YAML written out via WithFileDumperAs.
 //
 // Sources (lowest to highest priority):
-//  1. app.json   — loaded with WithFileAs and codec.JSON
-//  2. overrides.toml — loaded with WithFileAs and codec.TOML (wins on conflicts)
+//  1. app.json, loaded with WithFileAs and codec.JSON
+//  2. overrides.toml, loaded with WithFileAs and codec.TOML (wins on conflicts)
 //
 // After Load, Dump writes the merged state to effective-config.yaml.
 package main
@@ -51,15 +51,15 @@ func main() {
 		log.Fatalf("dump: %v", err)
 	}
 
-	app, err := cfg.String("app")
+	app, err := cfg.Get[string]("app")
 	if err != nil {
 		log.Fatalf("app: %v", err)
 	}
-	listenPort, err := cfg.Int("listen.port")
+	listenPort, err := cfg.Get[int]("listen.port")
 	if err != nil {
 		log.Fatalf("listen.port: %v", err)
 	}
-	region, err := cfg.String("meta.region")
+	region, err := cfg.Get[string]("meta.region")
 	if err != nil {
 		log.Fatalf("meta.region: %v", err)
 	}

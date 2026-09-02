@@ -12,30 +12,27 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package codec provides encoding and decoding functionality for
-// configuration data.
+// Package codec encodes and decodes configuration data.
 //
-// The codec package defines [Encoder] and [Decoder] interfaces for converting
-// configuration data between different formats (JSON, YAML, TOML, etc.) and
-// Go types. Built-in codecs are package-level values such as [JSON], [YAML],
-// and [TOML].
+// [Encoder] and [Decoder] convert between JSON, YAML, TOML, and similar
+// formats and Go values. Built-in codecs are package-level values:
+// [JSON], [YAML], [TOML], and [EnvVar].
 //
-// # Built-in Codecs
+// # Built-in codecs
 //
-// The package includes built-in support for common formats:
+//   - [JSON]
+//   - [YAML]
+//   - [TOML]
+//   - [EnvVar]
 //
-//   - JSON: Standard JSON encoding/decoding
-//   - YAML: YAML encoding/decoding
-//   - TOML: TOML encoding/decoding
-//   - EnvVar: Environment variable format
+// # Custom codecs
 //
-// # Custom Codecs
-//
-// Implement [Codec] (or [Decoder] alone when you only load) and pass the value
-// to [gopherly.dev/synthra.WithFileAs], [gopherly.dev/synthra.WithFileFS],
-// [gopherly.dev/synthra.WithFileFSAs], [gopherly.dev/synthra.WithContent],
+// Implement [Codec] (or [Decoder] alone when you only load) and pass the
+// value to [gopherly.dev/synthra.WithFileAs],
+// [gopherly.dev/synthra.WithFileFS], [gopherly.dev/synthra.WithFileFSAs],
+// [gopherly.dev/synthra.WithContent],
 // [gopherly.dev/synthra/source.NewFile], or
-// [gopherly.dev/synthra/source.NewFileFS] as appropriate.
+// [gopherly.dev/synthra/source.NewFileFS].
 //
 // Example with an explicit decoder and no file extension:
 //
@@ -45,15 +42,14 @@
 //
 // where myCodec implements [Codec].
 //
-// # Scalar Decoders
+// # Scalar decoders
 //
-// The package includes scalar decoders for parsing individual values:
+// Parse a single value into a map key:
 //
 //	decoder := codec.ParseInt("port")
 //	var m map[string]any
 //	decoder.Decode([]byte("8080"), &m)  // m["port"] is int(8080)
 //
-// Supported scalar parsers include ParseBool, ParseString, ParseInt variants,
-// ParseUint variants, ParseFloat variants, ParseDuration, ParseTime, and ParseAs
-// for custom types.
+// Parsers include ParseBool, ParseString, ParseInt, ParseUint,
+// ParseFloat, ParseDuration, ParseTime, and ParseAs for custom types.
 package codec

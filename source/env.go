@@ -24,21 +24,16 @@ import (
 	"gopherly.dev/synthra/codec"
 )
 
-// OSEnvVar represents a configuration source that loads data from
-// environment variables.
-// It filters environment variables by prefix and creates nested
-// configuration structures based on underscore-separated variable names.
-//
-// For example, with prefix "APP_", the environment variable
-// "APP_SERVER_PORT" becomes the configuration key "server.port".
+// OSEnvVar loads environment variables with a prefix.
+// Names are lowercased; underscores become nested keys.
+// With prefix "APP_", APP_SERVER_PORT becomes server.port.
 type OSEnvVar struct {
 	prefix  string
 	decoder codec.Decoder
 }
 
-// NewOSEnvVar creates a new OSEnvVar source with the specified prefix.
-// Only environment variables starting with this prefix will be loaded.
-// The prefix is stripped from variable names before processing.
+// NewOSEnvVar returns an OSEnvVar for prefix.
+// The prefix is stripped from each name before decoding.
 func NewOSEnvVar(prefix string) *OSEnvVar {
 	return &OSEnvVar{
 		prefix:  prefix,
@@ -57,8 +52,7 @@ func NewOSEnvVar(prefix string) *OSEnvVar {
 //	APP_SERVER_HOST=localhost -> server.host = "localhost"
 //	APP_DEBUG=true           -> debug = "true"
 //
-// Errors:
-//   - Returns error if decoding fails
+// It returns an error if decoding fails.
 func (e *OSEnvVar) Load(_ context.Context) (map[string]any, error) {
 	validEnv := make([]string, 0, len(os.Environ()))
 

@@ -38,11 +38,11 @@ func main() {
 		log.Fatalf("load: %v", err)
 	}
 
-	svcName, err := cfg.String("service.name")
+	svcName, err := cfg.Get[string]("service.name")
 	if err != nil {
 		log.Fatalf("service.name: %v", err)
 	}
-	svcPort, err := cfg.Int("service.port")
+	svcPort, err := cfg.Get[int]("service.port")
 	if err != nil {
 		log.Fatalf("service.port: %v", err)
 	}

@@ -33,10 +33,10 @@ func TestConsulWithIf_FileAndEnvWithoutConsul(t *testing.T) {
 		synthra.WithEnv("EDGE_"),
 	)
 	require.NoError(t, cfg.Load(context.Background()))
-	svcName, err := cfg.String("service.name")
+	svcName, err := cfg.Get[string]("service.name")
 	require.NoError(t, err)
 	require.Equal(t, "edge", svcName)
-	svcPort, err := cfg.Int("service.port")
+	svcPort, err := cfg.Get[int]("service.port")
 	require.NoError(t, err)
 	require.Equal(t, 9090, svcPort)
 }

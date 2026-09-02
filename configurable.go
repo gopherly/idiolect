@@ -43,9 +43,8 @@ func newConfigurable(m map[string]any) *Configurable {
 	return &Configurable{Configuration{m: m}}
 }
 
-// Raw returns the underlying map directly (no clone), enabling in-place
-// mutation. For a safe read-only copy, call c.Configuration.Raw() or
-// use [Configuration.Raw] on the embedded field.
+// Raw returns the underlying map (no clone) so callers can mutate it
+// in place. For a copy, use [Configuration.Raw] on the embedded field.
 func (c *Configurable) Raw() map[string]any { return c.m }
 
 // Set assigns value at path. Intermediate maps are created as needed.
@@ -198,6 +197,6 @@ func (c *Configurable) FindFunc(path string, pred func(*Configurable) bool) *Con
 // (case-insensitive). Returns nil if no element matches.
 func (c *Configurable) Find(path, field, match string) *Configurable {
 	return c.FindFunc(path, func(e *Configurable) bool {
-		return e.StringOr(field, "") == match
+		return e.GetOr(field, "") == match
 	})
 }

@@ -24,14 +24,12 @@ import (
 	"gopherly.dev/synthra/codec"
 )
 
-// ConsulKV defines the interface for Consul key-value operations.
-// This interface enables testing by allowing mock implementations.
+// ConsulKV reads a Consul key. Tests can pass a mock.
 type ConsulKV interface {
 	Get(key string, q *api.QueryOptions) (*api.KVPair, *api.QueryMeta, error)
 }
 
-// Consul represents a configuration source that loads data from Consul's
-// key-value store.
+// Consul loads configuration from Consul's key-value store.
 //
 // The Consul client is configured using environment variables:
 //   - CONSUL_HTTP_ADDR: The address of the Consul server
@@ -45,13 +43,10 @@ type Consul struct {
 	decoder   codec.Decoder
 }
 
-// NewConsul creates a new Consul configuration source with the given path
-// and decoder.
-// The path parameter specifies the key path in Consul's key-value store.
-// If kv is nil, it uses the default Consul client KV implementation.
-//
-// Errors:
-//   - Returns error if the Consul client cannot be created
+// NewConsul returns a Consul source for path using decoder.
+// path is the key in Consul's key-value store. A nil kv uses the
+// default client. It returns an error if the Consul client cannot
+// be created.
 func NewConsul(path string, decoder codec.Decoder, kv ConsulKV) (*Consul, error) {
 	client, err := api.NewClient(api.DefaultConfig())
 	if err != nil {
@@ -68,13 +63,9 @@ func NewConsul(path string, decoder codec.Decoder, kv ConsulKV) (*Consul, error)
 	}, nil
 }
 
-// Load retrieves configuration data from the Consul key-value store at
-// the configured path.
-// If the key does not exist in Consul, it returns an empty map without error.
-//
-// Errors:
-//   - Returns error if the Consul query fails
-//   - Returns error if decoding the value fails
+// Load reads the Consul key at the configured path.
+// A missing key returns an empty map and a nil error.
+// A failed query or decode returns an error.
 func (c *Consul) Load(ctx context.Context) (map[string]any, error) {
 	pair, meta, err := c.kv.Get(c.path, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {

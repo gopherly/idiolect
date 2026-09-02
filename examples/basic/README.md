@@ -6,7 +6,7 @@ Load a YAML file into a Go struct. This is the simplest way to use Synthra.
 
 - Loading configuration from a YAML file with `WithFile`
 - Binding values to a Go struct with `WithBinding`
-- Automatic type conversion for `time.Duration`, `time.Time`, `*url.URL`, `bool`, and `string`
+- Converts YAML values to `time.Duration`, `time.Time`, `*url.URL`, `bool`, and `string`
 - Nested structs (the `Worker` field)
 - Slices from YAML arrays (`roles`) and comma-separated strings (`types`)
 
@@ -48,7 +48,7 @@ worker:
 
 ## Key ideas
 
-1. **Struct tags** -- use `synthra:"key"` to map a YAML key to a struct field.
-2. **Nesting** -- embed a struct field and give it a tag; Synthra walks into the matching YAML object automatically.
-3. **Type safety** -- values are converted to the field's Go type at load time. A mismatch is an error, not a silent zero.
-4. **Slices** -- YAML arrays and comma-separated strings both work.
+1. Use `synthra:"key"` to map a YAML key to a struct field.
+2. Embed a struct field and give it a tag; Synthra walks into the matching YAML object.
+3. Values convert to the field's Go type at load time. A mismatch is an error, not a silent zero.
+4. YAML arrays and comma-separated strings both become slices.

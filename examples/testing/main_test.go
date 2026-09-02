@@ -31,10 +31,10 @@ func TestSynthraTestConfig_LoadsMockSource(t *testing.T) {
 		})),
 	)
 	require.NoError(t, cfg.Load(t.Context()))
-	port, err := cfg.Int("server.port")
+	port, err := cfg.Get[int]("server.port")
 	require.NoError(t, err)
 	require.Equal(t, 8080, port)
-	host, err := cfg.String("server.host")
+	host, err := cfg.Get[string]("server.host")
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1", host)
 }

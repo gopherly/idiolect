@@ -1,6 +1,6 @@
 # JSON Schema defaults and variable substitution
 
-Synthra automatically applies `"default"` values declared in a JSON Schema to any missing keys after loading sources. This includes defaults nested inside `"properties"` and `"patternProperties"`. Combined with `WithEnvSubst`, you can expand `${VAR}` placeholders in string values before validation runs.
+After sources load, Synthra fills missing keys from JSON Schema `"default"` values, including nested `"properties"` and `"patternProperties"`. `WithEnvSubst` then expands `${VAR}` placeholders in strings before validation.
 
 ## What it shows
 

@@ -23,9 +23,7 @@ import (
 	"gopherly.dev/synthra/codec"
 )
 
-// File represents a configuration dumper that writes data to a file.
-// It supports customizable file permissions and uses encoders to
-// convert configuration data to the appropriate format.
+// File writes configuration to a path using an encoder.
 type File struct {
 	path        string
 	encoder     codec.Encoder
@@ -33,17 +31,13 @@ type File struct {
 }
 
 const (
-	// DefaultFilePermissions represents the default file permissions for
-	// dumped configuration files.
-	// Files are created with read/write permissions for the owner and read
-	// permissions for group and others (0644).
+	// DefaultFilePermissions is 0644: owner read/write, group and
+	// others read.
 	DefaultFilePermissions = 0o644
 )
 
-// NewFile creates a new File dumper that writes configuration to the
-// specified file path.
-// It uses default file permissions of 0644.
-// The encoder parameter determines how the configuration data is formatted.
+// NewFile returns a File dumper for path using encoder.
+// Files are created with [DefaultFilePermissions] (0644).
 func NewFile(path string, encoder codec.Encoder) *File {
 	return &File{
 		path:        path,
@@ -52,10 +46,8 @@ func NewFile(path string, encoder codec.Encoder) *File {
 	}
 }
 
-// NewFileWithPermissions creates a new File dumper with custom file permissions.
-// This allows control over the file security and access rights.
-// Use this when you need more restrictive permissions (e.g., 0600 for
-// sensitive configuration).
+// NewFileWithPermissions is like [NewFile] with explicit file
+// permissions (for example 0600 for secrets).
 func NewFileWithPermissions(path string, encoder codec.Encoder, permissions os.FileMode) *File {
 	return &File{
 		path:        path,
@@ -64,12 +56,8 @@ func NewFileWithPermissions(path string, encoder codec.Encoder, permissions os.F
 	}
 }
 
-// Dump writes the provided configuration values to the file.
-// It encodes the values using the configured encoder and writes them atomically.
-//
-// Errors:
-//   - Returns error if encoding fails
-//   - Returns error if writing to the file fails
+// Dump encodes values and writes them to the file.
+// It returns an error if encoding or writing fails.
 func (f *File) Dump(_ context.Context, values map[string]any) error {
 	data, err := f.encoder.Encode(values)
 	if err != nil {

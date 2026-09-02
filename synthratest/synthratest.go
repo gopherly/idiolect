@@ -152,34 +152,34 @@ func (c *FuncCodec) Encode(v any) ([]byte, error) {
 	return c.EncodeFunc(v)
 }
 
-// AssertString asserts cfg.String(key) equals want.
+// AssertString asserts cfg.Get[string](key) equals want.
 func AssertString(t *testing.T, cfg *synthra.Synthra, key, want string) {
 	t.Helper()
-	got, err := cfg.String(key)
+	got, err := cfg.Get[string](key)
 	require.NoError(t, err, "key %q", key)
 	require.Equal(t, want, got, "key %q", key)
 }
 
-// AssertInt asserts cfg.Int(key) equals want.
+// AssertInt asserts cfg.Get[int](key) equals want.
 func AssertInt(t *testing.T, cfg *synthra.Synthra, key string, want int) {
 	t.Helper()
-	got, err := cfg.Int(key)
+	got, err := cfg.Get[int](key)
 	require.NoError(t, err, "key %q", key)
 	require.Equal(t, want, got, "key %q", key)
 }
 
-// AssertBool asserts cfg.Bool(key) equals want.
+// AssertBool asserts cfg.Get[bool](key) equals want.
 func AssertBool(t *testing.T, cfg *synthra.Synthra, key string, want bool) {
 	t.Helper()
-	got, err := cfg.Bool(key)
+	got, err := cfg.Get[bool](key)
 	require.NoError(t, err, "key %q", key)
 	require.Equal(t, want, got, "key %q", key)
 }
 
-// AssertStringSlice asserts cfg.StringSlice(key) equals want.
+// AssertStringSlice asserts cfg.Get[[]string](key) equals want.
 func AssertStringSlice(t *testing.T, cfg *synthra.Synthra, key string, want []string) {
 	t.Helper()
-	got, err := cfg.StringSlice(key)
+	got, err := cfg.Get[[]string](key)
 	require.NoError(t, err, "key %q", key)
 	require.Equal(t, want, got, "key %q", key)
 }

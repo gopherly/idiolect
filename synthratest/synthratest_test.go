@@ -109,10 +109,10 @@ func TestLoadFile_yaml(t *testing.T) {
 	content := []byte("app: myapp\nport: 8080")
 	cfg := LoadFile(t, YAML, content)
 	require.NotNil(t, cfg)
-	s, err := cfg.String("app")
+	s, err := cfg.Get[string]("app")
 	require.NoError(t, err)
 	assert.Equal(t, "myapp", s)
-	p, err := cfg.Int("port")
+	p, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 8080, p)
 }
@@ -123,10 +123,10 @@ func TestLoadFile_json(t *testing.T) {
 	content := []byte(`{"app":"myapp","port":8080}`)
 	cfg := LoadFile(t, JSON, content)
 	require.NotNil(t, cfg)
-	s, err := cfg.String("app")
+	s, err := cfg.Get[string]("app")
 	require.NoError(t, err)
 	assert.Equal(t, "myapp", s)
-	p, err := cfg.Int("port")
+	p, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 8080, p)
 }
@@ -137,10 +137,10 @@ func TestLoadFile_toml(t *testing.T) {
 	content := []byte("app = \"myapp\"\nport = 8080")
 	cfg := LoadFile(t, TOML, content)
 	require.NotNil(t, cfg)
-	s, err := cfg.String("app")
+	s, err := cfg.Get[string]("app")
 	require.NoError(t, err)
 	assert.Equal(t, "myapp", s)
-	p, err := cfg.Int("port")
+	p, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 8080, p)
 }
@@ -164,8 +164,12 @@ func TestGet_inlineEqual(t *testing.T) {
 	t.Parallel()
 
 	cfg := Load(t, map[string]any{"foo": "bar", "num": 42})
-	require.Equal(t, "bar", cfg.Get("foo"))
-	require.Equal(t, 42, cfg.Get("num"))
+	foo, err := cfg.Get[string]("foo")
+	require.NoError(t, err)
+	require.Equal(t, "bar", foo)
+	num, err := cfg.Get[int]("num")
+	require.NoError(t, err)
+	require.Equal(t, 42, num)
 }
 
 func TestFuncCodec(t *testing.T) {

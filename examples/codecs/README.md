@@ -1,6 +1,6 @@
 # Codecs example
 
-Shows how to use explicit codecs for both reading and writing configuration.
+Load JSON and TOML with explicit codecs, then dump the merge as YAML.
 
 ## What it shows
 
@@ -34,4 +34,4 @@ cd examples/codecs && go test -v
 
 1. `WithFileAs` lets you load any format regardless of file extension.
 2. Source order is priority order. Later sources win on conflicting keys.
-3. `WithFileDumperAs` writes the fully merged map, not the last-loaded file. Useful for debugging or snapshotting effective configuration.
+3. `WithFileDumperAs` writes the fully merged map, not the last-loaded file.

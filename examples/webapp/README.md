@@ -1,12 +1,12 @@
 # Web application example (layered config)
 
-A realistic setup: **YAML defaults**, **`WEBAPP_*` environment overrides**, **struct binding**, and a **`Validate` method** on the bound struct.
+YAML defaults, `WEBAPP_*` environment overrides, struct binding, and a `Validate` method on the bound struct.
 
 ## What it shows
 
 - Layered sources -- `WithFile` first, then `WithEnv` (later source wins on conflicts)
 - Deeply nested YAML matching nested struct tags (`server.tls.cert.file`, etc.)
-- Direct key access with dot paths (`cfg.String("server.host")`)
+- Direct key access with dot paths (`cfg.Get[string]("server.host")`)
 - Struct-level validation via the [`synthra.Validator`](https://pkg.go.dev/gopherly.dev/synthra#Validator) interface
 - Tests for env-only, YAML-only, layered precedence, and validation failures
 

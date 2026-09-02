@@ -22,15 +22,19 @@
       let
         pkgs = import nixpkgs { inherit system; };
 
-        devTools = with pkgs; [
+        go = pkgs.go_1_27;
+
+        devTools = [
           go
+        ]
+        ++ (with pkgs; [
           gopls
           gotools
           golangci-lint
           markdownlint-cli
           delve
           git
-        ];
+        ]);
 
         mkApp =
           {
@@ -70,7 +74,7 @@
               # Nix Go only (go#75031). Example mains under examples/ are not test packages; including
               # them in one -coverpkg=./... run triggers "no such tool covdata" in CI.
               export GOTOOLCHAIN=local
-              go="${pkgs.go}/bin/go"
+              go="${go}/bin/go"
               mapfile -t testpkgs < <(${goListCmd} | grep -vE '/examples(/|$)' || true)
               if [ ''${#testpkgs[@]} -eq 0 ]; then
                 echo "go list: no test packages after filters (tags=${tags})" >&2
@@ -87,7 +91,7 @@
             # git-hooks' default env omits `go` on PATH; golangci-lint needs it.
             golangci-lint = {
               enable = true;
-              extraPackages = [ pkgs.go ];
+              extraPackages = [ go ];
             };
             markdownlint = {
               enable = true;
@@ -97,7 +101,7 @@
             go-mod-tidy = {
               enable = true;
               name = "go-mod-tidy";
-              entry = "${pkgs.go}/bin/go mod tidy";
+              entry = "${go}/bin/go mod tidy";
               files = "(\\.go|go\\.mod|go\\.sum)$";
               pass_filenames = false;
             };
@@ -132,6 +136,8 @@
             name = "fmt";
             description = "Format Go files (gofumpt + gci via golangci-lint)";
             script = ''
+              export PATH="${go}/bin:$PATH"
+              export GOTOOLCHAIN=local
               exec ${pkgs.golangci-lint}/bin/golangci-lint fmt ./...
             '';
           };
@@ -140,7 +146,7 @@
             name = "tidy";
             description = "Run go mod tidy for the module";
             script = ''
-              exec ${pkgs.go}/bin/go mod tidy
+              exec ${go}/bin/go mod tidy
             '';
           };
 
@@ -148,6 +154,8 @@
             name = "lint";
             description = "Run golangci-lint";
             script = ''
+              export PATH="${go}/bin:$PATH"
+              export GOTOOLCHAIN=local
               exec ${pkgs.golangci-lint}/bin/golangci-lint run ./...
             '';
           };

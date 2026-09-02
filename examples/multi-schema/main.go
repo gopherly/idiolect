@@ -118,15 +118,15 @@ func main() {
 		log.Fatalf("load: %v", err)
 	}
 
-	apiVersion, err := cfg.String("apiversion")
+	apiVersion, err := cfg.Get[string]("apiversion")
 	if err != nil {
 		log.Fatalf("apiversion: %v", err)
 	}
-	service, err := cfg.String("service")
+	service, err := cfg.Get[string]("service")
 	if err != nil {
 		log.Fatalf("service: %v", err)
 	}
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	if err != nil {
 		log.Fatalf("port: %v", err)
 	}
@@ -140,6 +140,6 @@ func main() {
 		return
 	}
 	for i, e := range c.EachMap("environments") {
-		fmt.Printf("environments[%d]: name=%v  envFile=%v\n", i, e.StringOr("name", ""), e.StringOr("envfile", ""))
+		fmt.Printf("environments[%d]: name=%v  envFile=%v\n", i, e.GetOr("name", ""), e.GetOr("envfile", ""))
 	}
 }

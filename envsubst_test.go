@@ -52,11 +52,11 @@ func TestWithEnvSubst_VarsMap(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	envFile, err := cfg.String("envfile")
+	envFile, err := cfg.Get[string]("envfile")
 	require.NoError(t, err)
 	assert.Equal(t, ".env.production", envFile)
 
-	cluster, err := cfg.String("cluster")
+	cluster, err := cfg.Get[string]("cluster")
 	require.NoError(t, err)
 	assert.Equal(t, "eu-west-1-cluster", cluster)
 }
@@ -73,7 +73,7 @@ func TestWithEnvSubst_DefaultFallback(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	port, err := cfg.String("port")
+	port, err := cfg.Get[string]("port")
 	require.NoError(t, err)
 	assert.Equal(t, "3000", port)
 }
@@ -92,7 +92,7 @@ func TestWithEnvSubst_DefaultFallbackOverriddenByVar(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	port, err := cfg.String("port")
+	port, err := cfg.Get[string]("port")
 	require.NoError(t, err)
 	assert.Equal(t, "9090", port)
 }
@@ -109,7 +109,7 @@ func TestWithEnvSubst_OSEnv(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	host, err := cfg.String("host")
+	host, err := cfg.Get[string]("host")
 	require.NoError(t, err)
 	assert.Equal(t, "os.example.com", host)
 }
@@ -131,11 +131,11 @@ func TestWithEnvSubst_NestedMap(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	host, err := cfg.String("server.host")
+	host, err := cfg.Get[string]("server.host")
 	require.NoError(t, err)
 	assert.Equal(t, "api.example.com", host)
 
-	port, err := cfg.String("server.port")
+	port, err := cfg.Get[string]("server.port")
 	require.NoError(t, err)
 	assert.Equal(t, "8080", port)
 }
@@ -154,7 +154,7 @@ func TestWithEnvSubst_SliceValues(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	files, err := cfg.StringSlice("files")
+	files, err := cfg.Get[[]string]("files")
 	require.NoError(t, err)
 	assert.Equal(t, []string{".env.staging", "config.staging.yaml"}, files)
 }
@@ -177,9 +177,8 @@ func TestWithEnvSubst_NestedSliceAndMapInSlice(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	items := cfg.Get("items")
-	outerSlice, ok := items.([]any)
-	require.True(t, ok)
+	outerSlice, err := cfg.Get[[]any]("items")
+	require.NoError(t, err)
 	require.Len(t, outerSlice, 2)
 
 	mapElem, ok := outerSlice[0].(map[string]any)
@@ -227,7 +226,7 @@ func TestWithEnvSubst_UnknownVarWithEmptyDefault(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	path, err := cfg.String("path")
+	path, err := cfg.Get[string]("path")
 	require.NoError(t, err)
 	assert.Equal(t, "/var//config", path)
 }
@@ -244,7 +243,7 @@ func TestWithEnvSubst_EmptyStringValue(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	val, err := cfg.String("val")
+	val, err := cfg.Get[string]("val")
 	require.NoError(t, err)
 	assert.Equal(t, "", val)
 }
@@ -261,7 +260,7 @@ func TestWithEnvSubst_NilMapFindsNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	port, err := cfg.String("port")
+	port, err := cfg.Get[string]("port")
 	require.NoError(t, err)
 	assert.Equal(t, "3000", port)
 }
@@ -287,7 +286,7 @@ func TestWithEnvSubst_WorksWithSchemaDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	envFile, err := cfg.String("envfile")
+	envFile, err := cfg.Get[string]("envfile")
 	require.NoError(t, err)
 	assert.Equal(t, ".env.production", envFile)
 }
@@ -306,7 +305,7 @@ func TestWithEnvSubst_PosixUppercase(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	region, err := cfg.String("region")
+	region, err := cfg.Get[string]("region")
 	require.NoError(t, err)
 	assert.Equal(t, "EU-WEST-1", region)
 }
@@ -329,12 +328,20 @@ func TestWithEnvSubst_NonStringValuesPassThrough(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	assert.Equal(t, 8080, cfg.Get("port"))
-	assert.Equal(t, true, cfg.Get("enabled"))
-	assert.Equal(t, 0.75, cfg.Get("ratio"))
-	assert.Nil(t, cfg.Get("nothing"))
+	port, err := cfg.Get[int]("port")
+	require.NoError(t, err)
+	assert.Equal(t, 8080, port)
+	enabled, err := cfg.Get[bool]("enabled")
+	require.NoError(t, err)
+	assert.True(t, enabled)
+	ratio, err := cfg.Get[float64]("ratio")
+	require.NoError(t, err)
+	assert.InDelta(t, 0.75, ratio, 0.0001)
+	_, nothingErr := cfg.Get[any]("nothing")
+	require.Error(t, nothingErr)
+	assert.ErrorIs(t, nothingErr, ErrKeyNotFound)
 
-	name, err := cfg.String("name")
+	name, err := cfg.Get[string]("name")
 	require.NoError(t, err)
 	assert.Equal(t, "test", name)
 }
@@ -353,9 +360,8 @@ func TestWithEnvSubst_NonStringValuesInSlicePassThrough(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	items := cfg.Get("mixed")
-	slice, ok := items.([]any)
-	require.True(t, ok)
+	slice, err := cfg.Get[[]any]("mixed")
+	require.NoError(t, err)
 	require.Len(t, slice, 5)
 	assert.Equal(t, 42, slice[0])
 	assert.Equal(t, true, slice[1])
@@ -364,97 +370,68 @@ func TestWithEnvSubst_NonStringValuesInSlicePassThrough(t *testing.T) {
 	assert.Equal(t, "latest", slice[4])
 }
 
-func TestWithEnvSubst_ErrorInSliceStringElement(t *testing.T) {
+func TestWithEnvSubst_ErrorPath(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"hosts": []any{"ok.example.com", "${MISSING_SLICE_VAR}"},
-		})),
-		WithEnvSubstMap(map[string]string{}),
-	)
-	require.NoError(t, err)
-
-	loadErr := cfg.Load(context.Background())
-	require.Error(t, loadErr)
-	assert.Contains(t, loadErr.Error(), "MISSING_SLICE_VAR")
-	assert.Contains(t, loadErr.Error(), `key "hosts[1]"`)
-}
-
-func TestWithEnvSubst_ErrorFromNestedMapInSlice(t *testing.T) {
-	t.Parallel()
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"items": []any{
-				map[string]any{"dsn": "${MISSING_DSN_VAR}"},
+	tests := []struct {
+		name    string
+		data    map[string]any
+		wantVar string
+		wantKey string
+	}{
+		{
+			name:    "slice string element",
+			data:    map[string]any{"hosts": []any{"ok.example.com", "${MISSING_SLICE_VAR}"}},
+			wantVar: "MISSING_SLICE_VAR",
+			wantKey: `key "hosts[1]"`,
+		},
+		{
+			name: "nested map in slice",
+			data: map[string]any{
+				"items": []any{map[string]any{"dsn": "${MISSING_DSN_VAR}"}},
 			},
-		})),
-		WithEnvSubstMap(map[string]string{}),
-	)
-	require.NoError(t, err)
-
-	loadErr := cfg.Load(context.Background())
-	require.Error(t, loadErr)
-	assert.Contains(t, loadErr.Error(), "MISSING_DSN_VAR")
-	assert.Contains(t, loadErr.Error(), `key "items[0].dsn"`)
-}
-
-func TestWithEnvSubst_ErrorFromNestedSliceInSlice(t *testing.T) {
-	t.Parallel()
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"matrix": []any{
-				[]any{"${MISSING_MATRIX_VAR}"},
+			wantVar: "MISSING_DSN_VAR",
+			wantKey: `key "items[0].dsn"`,
+		},
+		{
+			name: "nested slice in slice",
+			data: map[string]any{
+				"matrix": []any{[]any{"${MISSING_MATRIX_VAR}"}},
 			},
-		})),
-		WithEnvSubstMap(map[string]string{}),
-	)
-	require.NoError(t, err)
-
-	loadErr := cfg.Load(context.Background())
-	require.Error(t, loadErr)
-	assert.Contains(t, loadErr.Error(), "MISSING_MATRIX_VAR")
-	assert.Contains(t, loadErr.Error(), `key "matrix[0][0]"`)
-}
-
-func TestWithEnvSubst_ErrorFromNestedMapInMap(t *testing.T) {
-	t.Parallel()
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"db": map[string]any{
-				"primary": map[string]any{
-					"host": "${MISSING_DB_HOST}",
-				},
+			wantVar: "MISSING_MATRIX_VAR",
+			wantKey: `key "matrix[0][0]"`,
+		},
+		{
+			name: "nested map in map",
+			data: map[string]any{
+				"db": map[string]any{"primary": map[string]any{"host": "${MISSING_DB_HOST}"}},
 			},
-		})),
-		WithEnvSubstMap(map[string]string{}),
-	)
-	require.NoError(t, err)
+			wantVar: "MISSING_DB_HOST",
+			wantKey: `key "db.primary.host"`,
+		},
+		{
+			name:    "slice in map",
+			data:    map[string]any{"tags": []any{"${MISSING_TAG_VAR}"}},
+			wantVar: "MISSING_TAG_VAR",
+			wantKey: `key "tags[0]"`,
+		},
+	}
 
-	loadErr := cfg.Load(context.Background())
-	require.Error(t, loadErr)
-	assert.Contains(t, loadErr.Error(), "MISSING_DB_HOST")
-	assert.Contains(t, loadErr.Error(), `key "db.primary.host"`)
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := New(
+				WithSource(source.NewMap(tt.data)),
+				WithEnvSubstMap(map[string]string{}),
+			)
+			require.NoError(t, err)
 
-func TestWithEnvSubst_ErrorFromSliceInMap(t *testing.T) {
-	t.Parallel()
-
-	cfg, err := New(
-		WithSource(source.NewMap(map[string]any{
-			"tags": []any{"${MISSING_TAG_VAR}"},
-		})),
-		WithEnvSubstMap(map[string]string{}),
-	)
-	require.NoError(t, err)
-
-	loadErr := cfg.Load(context.Background())
-	require.Error(t, loadErr)
-	assert.Contains(t, loadErr.Error(), "MISSING_TAG_VAR")
-	assert.Contains(t, loadErr.Error(), `key "tags[0]"`)
+			loadErr := cfg.Load(context.Background())
+			require.Error(t, loadErr)
+			assert.Contains(t, loadErr.Error(), tt.wantVar)
+			assert.Contains(t, loadErr.Error(), tt.wantKey)
+		})
+	}
 }
 
 func TestWithEnvSubst_ErrorWrappedAsConfigError(t *testing.T) {
@@ -526,9 +503,8 @@ func TestWithEnvSubst_EmptySliceInMap(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	items := cfg.Get("items")
-	slice, ok := items.([]any)
-	require.True(t, ok)
+	slice, err := cfg.Get[[]any]("items")
+	require.NoError(t, err)
 	assert.Empty(t, slice)
 }
 
@@ -544,14 +520,14 @@ func TestWithEnvSubst_OSReadsLiveEnv(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, cfg.Load(context.Background()))
-	val, err := cfg.String("val")
+	val, err := cfg.Get[string]("val")
 	require.NoError(t, err)
 	assert.Equal(t, "first", val)
 
 	// Change the env var and reload.
 	t.Setenv("SYNTHRA_LIVE_ENVSUBST", "second")
 	require.NoError(t, cfg.Load(context.Background()))
-	val, err = cfg.String("val")
+	val, err = cfg.Get[string]("val")
 	require.NoError(t, err)
 	assert.Equal(t, "second", val)
 }
@@ -570,7 +546,7 @@ func TestWithEnvSubstFunc_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	greeting, err := cfg.String("greeting")
+	greeting, err := cfg.Get[string]("greeting")
 	require.NoError(t, err)
 	assert.Equal(t, "hello world", greeting)
 }
@@ -621,7 +597,7 @@ func TestWithEnvSubstFunc_CustomLookup(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	cluster, err := cfg.String("cluster")
+	cluster, err := cfg.Get[string]("cluster")
 	require.NoError(t, err)
 	assert.Equal(t, "us-east-1-cluster", cluster)
 }
@@ -647,7 +623,7 @@ func TestWithEnvSubstFunc_ReceivesCurrentValues(t *testing.T) {
 	require.NotNil(t, gotValues)
 	assert.Equal(t, "production", gotValues["env"])
 
-	host, err := cfg.String("host")
+	host, err := cfg.Get[string]("host")
 	require.NoError(t, err)
 	assert.Equal(t, "api.example.com", host)
 }

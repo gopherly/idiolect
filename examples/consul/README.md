@@ -31,6 +31,6 @@ cd examples/consul && go test -v
 
 ## Key ideas
 
-1. **Conditional sources** -- `WithIf(condition, option)` adds a source only when the condition is true.
-2. **Graceful degradation** -- the program works with or without Consul.
-3. **Same merge order** -- Consul sits between file and env, so environment variables still win.
+1. `WithIf(condition, option)` adds a source only when the condition is true.
+2. The program runs with or without Consul.
+3. Consul sits between file and env, so environment variables still win.

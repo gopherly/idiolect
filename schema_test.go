@@ -292,11 +292,11 @@ func TestWithJSONSchema_AppliesDefaults(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, cfg.Load(context.Background()))
 
-		port, err := cfg.Int("port")
+		port, err := cfg.Get[int]("port")
 		require.NoError(t, err)
 		assert.Equal(t, 8080, port)
 
-		level, err := cfg.String("log_level")
+		level, err := cfg.Get[string]("log_level")
 		require.NoError(t, err)
 		assert.Equal(t, "info", level)
 	})
@@ -312,7 +312,7 @@ func TestWithJSONSchema_AppliesDefaults(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, cfg.Load(context.Background()))
 
-		port, err := cfg.Int("port")
+		port, err := cfg.Get[int]("port")
 		require.NoError(t, err)
 		assert.Equal(t, 9090, port)
 	})
@@ -353,19 +353,19 @@ func TestWithJSONSchema_PatternPropertyDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	webRole, err := cfg.String("components.web.role")
+	webRole, err := cfg.Get[string]("components.web.role")
 	require.NoError(t, err)
 	assert.Equal(t, "service", webRole)
 
-	webReplicas, err := cfg.Int("components.web.replicas")
+	webReplicas, err := cfg.Get[int]("components.web.replicas")
 	require.NoError(t, err)
 	assert.Equal(t, 1, webReplicas)
 
-	workerReplicas, err := cfg.Int("components.worker.replicas")
+	workerReplicas, err := cfg.Get[int]("components.worker.replicas")
 	require.NoError(t, err)
 	assert.Equal(t, 3, workerReplicas)
 
-	workerRole, err := cfg.String("components.worker.role")
+	workerRole, err := cfg.Get[string]("components.worker.role")
 	require.NoError(t, err)
 	assert.Equal(t, "service", workerRole)
 }

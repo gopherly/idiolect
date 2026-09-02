@@ -44,7 +44,7 @@ func TestWithTransform_Single(t *testing.T) {
 			"log_level": "WARN",
 		})),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			if level, err := v.String("log_level"); err == nil {
+			if level, err := v.Get[string]("log_level"); err == nil {
 				return v.Set("log_level", strings.ToLower(level))
 			}
 			return nil
@@ -53,7 +53,7 @@ func TestWithTransform_Single(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	level, err := cfg.String("log_level")
+	level, err := cfg.Get[string]("log_level")
 	require.NoError(t, err)
 	assert.Equal(t, "warn", level)
 }
@@ -67,7 +67,7 @@ func TestWithTransform_GetSetWithFoldMatch(t *testing.T) {
 			"LogLevel": "DEBUG",
 		})),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			level := v.StringOr("loglevel", "")
+			level := v.GetOr("loglevel", "")
 			if level != "" {
 				return v.Set("loglevel", strings.ToLower(level))
 			}
@@ -78,7 +78,7 @@ func TestWithTransform_GetSetWithFoldMatch(t *testing.T) {
 	require.NoError(t, cfg.Load(context.Background()))
 
 	// Both casings should return the lowercased value.
-	level, err := cfg.String("LogLevel")
+	level, err := cfg.Get[string]("LogLevel")
 	require.NoError(t, err)
 	assert.Equal(t, "debug", level)
 }
@@ -103,7 +103,7 @@ func TestWithTransform_WalkReplacesValues(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	env, err := cfg.String("env")
+	env, err := cfg.Get[string]("env")
 	require.NoError(t, err)
 	assert.Equal(t, "prod", env)
 }
@@ -117,13 +117,13 @@ func TestWithTransform_Chained(t *testing.T) {
 			"env": "PROD",
 		})),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			if s, err := v.String("env"); err == nil {
+			if s, err := v.Get[string]("env"); err == nil {
 				return v.Set("env", strings.ToLower(s))
 			}
 			return nil
 		}),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			if s, err := v.String("env"); err == nil {
+			if s, err := v.Get[string]("env"); err == nil {
 				return v.Set("env", s+"-cluster")
 			}
 			return nil
@@ -132,7 +132,7 @@ func TestWithTransform_Chained(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	env, err := cfg.String("env")
+	env, err := cfg.Get[string]("env")
 	require.NoError(t, err)
 	assert.Equal(t, "prod-cluster", env)
 }
@@ -206,7 +206,7 @@ func TestWithTransform_NilReturnTreatedAsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	// Load should succeed; deleted key is simply gone.
 	require.NoError(t, cfg.Load(context.Background()))
-	assert.Nil(t, cfg.Get("key"))
+	assert.False(t, cfg.Configuration().Has("key"))
 }
 
 func TestWithTransform_AddsNewKey(t *testing.T) {
@@ -218,8 +218,8 @@ func TestWithTransform_AddsNewKey(t *testing.T) {
 			"port": "443",
 		})),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			host := v.StringOr("host", "")
-			port := v.StringOr("port", "")
+			host := v.GetOr("host", "")
+			port := v.GetOr("port", "")
 			if host == "" || port == "" {
 				return errors.New("host or port missing")
 			}
@@ -229,7 +229,7 @@ func TestWithTransform_AddsNewKey(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	addr, err := cfg.String("address")
+	addr, err := cfg.Get[string]("address")
 	require.NoError(t, err)
 	assert.Equal(t, "example.com:443", addr)
 }
@@ -250,10 +250,10 @@ func TestWithTransform_RemovesKey(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	keep, err := cfg.String("keep")
+	keep, err := cfg.Get[string]("keep")
 	require.NoError(t, err)
 	assert.Equal(t, "yes", keep)
-	assert.Nil(t, cfg.Get("remove"))
+	assert.False(t, cfg.Configuration().Has("remove"))
 }
 
 func TestWithTransform_PipelineSeesAddedKey(t *testing.T) {
@@ -267,7 +267,7 @@ func TestWithTransform_PipelineSeesAddedKey(t *testing.T) {
 			return v.Set("derived", "from-first")
 		}),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			existing := v.StringOr("derived", "")
+			existing := v.GetOr("derived", "")
 			if existing != "" {
 				return v.Set("derived", existing+"-modified")
 			}
@@ -277,7 +277,7 @@ func TestWithTransform_PipelineSeesAddedKey(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	derived, err := cfg.String("derived")
+	derived, err := cfg.Get[string]("derived")
 	require.NoError(t, err)
 	assert.Equal(t, "from-first-modified", derived)
 }
@@ -294,7 +294,7 @@ func TestWithTransform_EmptySourceMap(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	val, err := cfg.String("injected")
+	val, err := cfg.Get[string]("injected")
 	require.NoError(t, err)
 	assert.Equal(t, "hello", val)
 }
@@ -337,7 +337,7 @@ func TestWithTransform_RunsAfterSchemaDefaults(t *testing.T) {
 		WithSource(source.NewMap(map[string]any{})),
 		WithJSONSchema(schema),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			if level, err := v.String("log_level"); err == nil {
+			if level, err := v.Get[string]("log_level"); err == nil {
 				return v.Set("log_level", strings.ToUpper(level))
 			}
 			return nil
@@ -346,7 +346,7 @@ func TestWithTransform_RunsAfterSchemaDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	level, err := cfg.String("log_level")
+	level, err := cfg.Get[string]("log_level")
 	require.NoError(t, err)
 	assert.Equal(t, "INFO", level)
 }
@@ -363,7 +363,7 @@ func TestWithEnvSubst_SingleMap(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	greeting, err := cfg.String("greeting")
+	greeting, err := cfg.Get[string]("greeting")
 	require.NoError(t, err)
 	assert.Equal(t, "hello world", greeting)
 }
@@ -379,7 +379,7 @@ func TestWithEnvSubstFunc_ReceivesTypedValues(t *testing.T) {
 			"cluster": "${REGION}-cluster",
 		})),
 		WithEnvSubstFunc(func(_ context.Context, v *Configurable) (func(string) (string, bool), error) {
-			gotEnv = v.StringOr("env", "")
+			gotEnv = v.GetOr("env", "")
 			return func(name string) (string, bool) {
 				if name == "REGION" {
 					return "eu-west-1", true
@@ -393,7 +393,7 @@ func TestWithEnvSubstFunc_ReceivesTypedValues(t *testing.T) {
 
 	assert.Equal(t, "production", gotEnv)
 
-	cluster, err := cfg.String("cluster")
+	cluster, err := cfg.Get[string]("cluster")
 	require.NoError(t, err)
 	assert.Equal(t, "eu-west-1-cluster", cluster)
 }

@@ -58,7 +58,7 @@ func schemaForVersion(version string) []byte {
 // versionSelector is a reusable selector that maps the "apiVersion" key to
 // the correct schema bytes using schemaForVersion above.
 func versionSelector(_ context.Context, v *Configurable) ([]byte, error) {
-	ver := v.StringOr("apiVersion", "")
+	ver := v.GetOr("apiVersion", "")
 	if ver == "" {
 		return nil, errors.New("apiVersion is required")
 	}
@@ -87,7 +87,7 @@ func TestWithJSONSchemaFunc_HappyPath(t *testing.T) {
 			"apiVersion": "v1",
 		})),
 		WithJSONSchemaFunc(func(ctx context.Context, v *Configurable) ([]byte, error) {
-			selectorGotVersion = v.StringOr("apiVersion", "")
+			selectorGotVersion = v.GetOr("apiVersion", "")
 			return versionSelector(ctx, v)
 		}),
 	)
@@ -98,7 +98,7 @@ func TestWithJSONSchemaFunc_HappyPath(t *testing.T) {
 	assert.Equal(t, "v1", selectorGotVersion)
 
 	// Schema default for v1 (port=8080) applied.
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 8080, port)
 }
@@ -126,12 +126,12 @@ func TestWithJSONSchemaFunc_SelectsCorrectSchemaByVersion(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, cfg.Load(context.Background()))
 
-			port, err := cfg.Int("port")
+			port, err := cfg.Get[int]("port")
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantPort, port)
 
 			if tc.wantLogLevel != "" {
-				level, levelErr := cfg.String("log_level")
+				level, levelErr := cfg.Get[string]("log_level")
 				require.NoError(t, levelErr)
 				assert.Equal(t, tc.wantLogLevel, level)
 			}
@@ -211,11 +211,11 @@ func TestWithJSONSchemaFunc_DefaultsFromSelectedSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 9090, port)
 
-	level, err := cfg.String("log_level")
+	level, err := cfg.Get[string]("log_level")
 	require.NoError(t, err)
 	assert.Equal(t, "debug", level)
 }
@@ -233,7 +233,7 @@ func TestWithJSONSchemaFunc_UserValueOverridesSchemaDefault(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 7777, port)
 }
@@ -250,7 +250,7 @@ func TestWithJSONSchemaFunc_TransformRunsAfterSchema(t *testing.T) {
 		})),
 		WithJSONSchemaFunc(versionSelector),
 		WithTransform(func(_ context.Context, v *Configurable) error {
-			if level, err := v.String("log_level"); err == nil {
+			if level, err := v.Get[string]("log_level"); err == nil {
 				return v.Set("log_level", strings.ToUpper(level))
 			}
 			return nil
@@ -259,7 +259,7 @@ func TestWithJSONSchemaFunc_TransformRunsAfterSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	level, err := cfg.String("log_level")
+	level, err := cfg.Get[string]("log_level")
 	require.NoError(t, err)
 	// v2 default is "debug"; transform uppercases it to "DEBUG"
 	assert.Equal(t, "DEBUG", level)

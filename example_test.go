@@ -28,7 +28,7 @@ import (
 )
 
 func exampleString(cfg *synthra.Synthra, key string) string {
-	v, err := cfg.String(key)
+	v, err := cfg.Get[string](key)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func exampleString(cfg *synthra.Synthra, key string) string {
 }
 
 func exampleInt(cfg *synthra.Synthra, key string) int {
-	v, err := cfg.Int(key)
+	v, err := cfg.Get[int](key)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func exampleInt(cfg *synthra.Synthra, key string) int {
 }
 
 func exampleBool(cfg *synthra.Synthra, key string) bool {
-	v, err := cfg.Bool(key)
+	v, err := cfg.Get[bool](key)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func exampleBool(cfg *synthra.Synthra, key string) bool {
 }
 
 func exampleStringSlice(cfg *synthra.Synthra, key string) []string {
-	v, err := cfg.StringSlice(key)
+	v, err := cfg.Get[[]string](key)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -60,14 +60,14 @@ func exampleStringSlice(cfg *synthra.Synthra, key string) []string {
 }
 
 func exampleStringMap(cfg *synthra.Synthra, key string) map[string]any {
-	v, err := cfg.StringMap(key)
+	v, err := cfg.Get[map[string]any](key)
 	if err != nil {
 		log.Fatal(err)
 	}
 	return v
 }
 
-// Example demonstrates basic configuration usage.
+// Example loads YAML content and prints host, port, and database name.
 func Example() {
 	// Create config with YAML content
 	yamlContent := []byte(`
@@ -101,7 +101,7 @@ database:
 	// mydb
 }
 
-// ExampleNew demonstrates creating a new configuration instance.
+// ExampleNew builds an empty [Synthra] and loads it.
 func ExampleNew() {
 	cfg, err := synthra.New()
 	if err != nil {
@@ -116,8 +116,7 @@ func ExampleNew() {
 	// Output: Synthra created successfully
 }
 
-// ExampleMustNew demonstrates creating a configuration instance with
-// panic on error.
+// ExampleMustNew is like [ExampleNew] using [MustNew].
 func ExampleMustNew() {
 	cfg := synthra.MustNew()
 	if err := cfg.Load(context.Background()); err != nil {
@@ -128,7 +127,7 @@ func ExampleMustNew() {
 	// Output: Synthra created successfully
 }
 
-// ExampleSynthra_Load demonstrates loading configuration.
+// ExampleSynthra_Load loads JSON content and prints app and port.
 func ExampleSynthra_Load() {
 	cfg := synthra.MustNew(
 		synthra.WithContent([]byte(`{"app": "example", "port": 8080}`), codec.JSON),
@@ -144,7 +143,7 @@ func ExampleSynthra_Load() {
 	// Output: App: example, Port: 8080
 }
 
-// ExampleSynthra_Dump demonstrates writing configuration to registered dumpers.
+// ExampleSynthra_Dump writes the loaded map to a [synthratest.Dumper].
 func ExampleSynthra_Dump() {
 	// Create a mock dumper for demonstration
 	dumper := &synthratest.Dumper{}
@@ -166,7 +165,7 @@ func ExampleSynthra_Dump() {
 	// Output: Configuration dumped successfully
 }
 
-// ExampleWithFile demonstrates loading configuration from a file.
+// ExampleWithFile loads JSON content (stands in for a file path).
 func ExampleWithFile() {
 	// Create a temporary config file (in real code, use an actual file path)
 	cfg, err := synthra.New(
@@ -184,7 +183,7 @@ func ExampleWithFile() {
 	// Output: example
 }
 
-// ExampleWithContent demonstrates loading configuration from byte content.
+// ExampleWithContent loads JSON bytes and prints nested keys.
 func ExampleWithContent() {
 	jsonContent := []byte(`{
 		"app": {
@@ -211,7 +210,7 @@ func ExampleWithContent() {
 	// 1.0.0
 }
 
-// ExampleWithBinding demonstrates binding configuration to a struct.
+// ExampleWithBinding decodes YAML into a nested struct.
 func ExampleWithBinding() {
 	type ServerConfig struct {
 		Host string `synthra:"host"`
@@ -245,7 +244,7 @@ server:
 	// Output: localhost:8080
 }
 
-// ExampleWithValidator demonstrates using a custom validator.
+// ExampleWithValidator runs a required-key check during Load.
 func ExampleWithValidator() {
 	yamlContent := []byte(`name: myapp`)
 
@@ -295,7 +294,7 @@ func ExampleWithJSONSchema() {
 	// Output: service=api port=8080
 }
 
-// ExampleSynthra_Get demonstrates retrieving configuration values.
+// ExampleSynthra_Get reads bool and int keys from YAML.
 func ExampleSynthra_Get() {
 	yamlContent := []byte(`
 settings:
@@ -314,15 +313,23 @@ settings:
 		log.Fatal(err)
 	}
 
-	fmt.Println(cfg.Get("settings.enabled"))
-	fmt.Println(cfg.Get("settings.count"))
+	enabled, err := cfg.Get[bool]("settings.enabled")
+	if err != nil {
+		log.Fatal(err)
+	}
+	count, err := cfg.Get[int]("settings.count")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(enabled)
+	fmt.Println(count)
 	// Output:
 	// true
 	// 42
 }
 
-// ExampleSynthra_String demonstrates retrieving string values.
-func ExampleSynthra_String() {
+// ExampleSynthra_Get_string prints name and env from JSON.
+func ExampleSynthra_Get_string() {
 	jsonContent := []byte(`{"name": "MyApp", "env": "production"}`)
 
 	cfg, err := synthra.New(
@@ -343,8 +350,8 @@ func ExampleSynthra_String() {
 	// production
 }
 
-// ExampleSynthra_Int demonstrates retrieving integer values.
-func ExampleSynthra_Int() {
+// ExampleSynthra_Get_int prints port and workers from JSON.
+func ExampleSynthra_Get_int() {
 	jsonContent := []byte(`{"port": 8080, "workers": 4}`)
 
 	cfg, err := synthra.New(
@@ -365,8 +372,8 @@ func ExampleSynthra_Int() {
 	// 4
 }
 
-// ExampleSynthra_Bool demonstrates retrieving boolean values.
-func ExampleSynthra_Bool() {
+// ExampleSynthra_Get_bool prints debug and verbose from JSON.
+func ExampleSynthra_Get_bool() {
 	jsonContent := []byte(`{"debug": true, "verbose": false}`)
 
 	cfg, err := synthra.New(
@@ -387,8 +394,8 @@ func ExampleSynthra_Bool() {
 	// false
 }
 
-// ExampleSynthra_StringSlice demonstrates retrieving string slices.
-func ExampleSynthra_StringSlice() {
+// ExampleSynthra_Get_stringSlice prints a YAML list as []string.
+func ExampleSynthra_Get_stringSlice() {
 	yamlContent := []byte(`
 tags:
   - web
@@ -412,8 +419,8 @@ tags:
 	// Output: [web api backend]
 }
 
-// ExampleSynthra_StringMap demonstrates retrieving string maps.
-func ExampleSynthra_StringMap() {
+// ExampleSynthra_Get_stringMap prints author and version from a YAML map.
+func ExampleSynthra_Get_stringMap() {
 	yamlContent := []byte(`
 metadata:
   author: John Doe
@@ -439,7 +446,7 @@ metadata:
 	// 1.0.0
 }
 
-// Example_multipleSources demonstrates merging multiple configuration sources.
+// Example_multipleSources merges two YAML maps; the later port wins.
 func Example_multipleSources() {
 	// Base configuration
 	baseConfig := []byte(`
@@ -474,8 +481,7 @@ server:
 	// 9090
 }
 
-// Example_environmentVariables demonstrates loading configuration from
-// environment variables.
+// Example_environmentVariables loads variables with the APP_ prefix.
 func Example_environmentVariables() {
 	// In real usage, set environment variables like:
 	// export APP_SERVER_HOST=localhost

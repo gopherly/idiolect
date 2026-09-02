@@ -12,15 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package synthra synthesizes configuration for Go applications from many
-// sources into one coherent runtime state.
+// Package synthra builds one configuration from files, environment
+// variables, Consul, and other sources.
 //
-// The name follows σύνθεσις (synthesis): to put together, to compose into a whole.
-// Modern systems are configured in layers: files, environment variables, defaults,
-// flags, secret stores, and remote providers. Each layer is incomplete alone;
-// Synthra merges them in order (later overrides earlier), validates, binds to
-// structs, and exposes the result through [Synthra].
-// **From many sources, one state.**
+// Later sources override earlier ones. After the merge, optional pipeline
+// steps can validate, fill schema defaults, expand ${VAR} placeholders,
+// and transform values. [Synthra] is the runtime object: call Load, then
+// [Synthra.Get], [Synthra.GetOr], or Dump.
 //
 // # Key casing
 //
@@ -50,7 +48,9 @@
 // becomes `apiVersion: v2` if your schema says
 // `"properties": {"apiVersion": ...}`.
 //
-//	cfg.Get("apiVersion") == cfg.Get("apiversion")  // both work
+//	a, _ := cfg.Get[string]("apiVersion")
+//	b, _ := cfg.Get[string]("apiversion")
+//	a == b  // both work
 //
 //	// base.yaml -> ApiVersion: v1
 //	// override.yaml -> apiVersion: v2
@@ -69,36 +69,12 @@
 // inside list elements are only renamed when the schema declares an `items`
 // object for that list.
 //
-// The package uses the same functional options pattern as other Gopherly packages:
-// options apply to an internal config struct, and the constructor validates and
-// builds the public [Synthra] from it. The returned [Synthra] is the runtime
-// object used for Load, Get, and Dump.
-//
-// # Key Features
-//
-//   - Multiple configuration sources (files, [io/fs.FS], environment variables,
-//     Consul)
-//   - Automatic format detection and decoding (JSON, YAML, TOML)
-//   - Pipeline processing: schema steps, transforms, and validators are
-//     executed in registration order, enabling multi-phase workflows
-//   - JSON Schema defaults: "default" values declared in the schema are
-//     automatically applied to missing keys, including patternProperties
-//   - Dynamic schema selection ([WithJSONSchemaFunc]) for version-based or
-//     content-based schema routing at Load time
-//   - POSIX-style variable substitution ([WithEnvSubst], [WithEnvSubstMap],
-//     [WithEnvSubstFunc]) and arbitrary transforms ([WithTransform]) can
-//     be interleaved with schema steps
-//   - Struct binding with automatic type conversion
-//   - Validation using JSON Schema or custom validators
-//   - Case-insensitive key access with dot notation
-//   - Thread-safe configuration loading and access
-//   - Configuration dumping to files or custom destinations
+// [New] and [MustNew] take options in order. A nil option is a validation
+// error. Construction errors are reported before any [Synthra] is returned.
 //
 // # Quick Start
 //
-// Create a configuration instance with sources. Options are applied in order;
-// any validation errors are reported when the config is built (by New or MustNew).
-// Options must not be nil; passing a nil option results in a validation error.
+// Build a [Synthra] with sources:
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
@@ -111,24 +87,23 @@
 //	    log.Fatal(err)
 //	}
 //
-// Access configuration values (strict reads return an error if the key is
-// missing or the value cannot be coerced; use *Or methods for defaults):
+// [Synthra.Get] returns an error if the key is missing or the value
+// cannot be coerced. [Synthra.GetOr] returns a default instead:
 //
-//	port, err := cfg.Int("server.port")
+//	port, err := cfg.Get[int]("server.port")
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	host := cfg.StringOr("server.host", "localhost")
-//	debug, err := cfg.Bool("debug")
+//	host := cfg.GetOr("server.host", "localhost")
+//	debug, err := cfg.Get[bool]("debug")
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
 //
 // # Configuration Sources
 //
-// The package supports multiple configuration sources that can be combined:
-//
-// Files with automatic format detection:
+// Combine sources as needed. The codec for a file path comes from the
+// extension:
 //
 //	synthra.WithFile("config.yaml")     // Detects YAML
 //	synthra.WithFile("config.json")     // Detects JSON
@@ -201,7 +176,7 @@
 //	    return nil
 //	}
 //
-// Validate using JSON Schema (also applies "default" values automatically):
+// Validate with JSON Schema. Missing keys take the schema "default":
 //
 //	schema := []byte(`{
 //	    "type": "object",
@@ -234,16 +209,15 @@
 //     built by a callback at Load time.
 //   - [WithValidator]: read-only check that may return an error.
 //
-// Because steps run in registration order, you can interleave them freely.
-// A common pattern is two-phase validation: validate partial data before
-// substitution, substitute, then validate the final form.
+// Steps run in registration order, so a schema check can run before
+// substitution and another after.
 //
 // Example: dynamic schema selection based on apiVersion:
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("manifest.yaml"),
 //	    synthra.WithJSONSchemaFunc(func(ctx context.Context, v *synthra.Configurable) ([]byte, error) {
-//	        version, err := v.String("apiVersion")
+//	        version, err := v.Get[string]("apiVersion")
 //	        if err != nil || version == "" {
 //	            return nil, errors.New("apiVersion is required")
 //	        }
@@ -263,12 +237,11 @@
 //	    synthra.WithJSONSchemaFunc(manifestSchema),
 //	)
 //
-// Multiple [WithJSONSchema] and [WithJSONSchemaFunc] calls are fully supported
-// and each adds an independent schema step at the point it was registered. There
-// is no mutual-exclusivity restriction.
+// Each [WithJSONSchema] or [WithJSONSchemaFunc] call adds its own step at
+// the point it was registered.
 //
 // Sources layer in registration order: the last source to provide a key
-// wins. This matches every major config library (viper, koanf, dynaconf).
+// wins.
 //
 // [WithEnv] and [WithEnvSubst] solve different problems and work well together:
 //
@@ -291,7 +264,7 @@
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
 //	    synthra.WithTransform(func(_ context.Context, v *synthra.Configurable) error {
-//	        if level := v.StringOr("logLevel", ""); level != "" {
+//	        if level := v.GetOr("logLevel", ""); level != "" {
 //	            return v.Set("logLevel", strings.ToLower(level))
 //	        }
 //	        return nil
@@ -304,7 +277,7 @@
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
 //	    synthra.WithValidator(func(_ context.Context, c *synthra.Configuration) error {
-//	        if port := c.IntOr("port", 0); port < 1 {
+//	        if port := c.GetOr("port", 0); port < 1 {
 //	            return fmt.Errorf("invalid port: %d", port)
 //	        }
 //	        return nil
@@ -318,10 +291,10 @@
 //	    synthra.WithFile("config.yaml"),
 //	    synthra.WithValidator(func(_ context.Context, c *synthra.Configuration) error {
 //	        var errs []error
-//	        if c.StringOr("app.env", "") == "" {
+//	        if c.GetOr("app.env", "") == "" {
 //	            errs = append(errs, errors.New("app.env is required"))
 //	        }
-//	        if c.IntOr("port", 0) < 1 {
+//	        if c.GetOr("port", 0) < 1 {
 //	            errs = append(errs, errors.New("port must be positive"))
 //	        }
 //	        return errors.Join(errs...)
@@ -347,16 +320,15 @@
 // both types. All methods are case-insensitive; dot notation addresses nested
 // maps.
 //
-// All pipeline callbacks receive a [context.Context] as the first argument,
-// enabling cancellation, timeouts, and tracing across transforms, validators,
-// env-subst lookups, and schema selectors.
+// Pipeline callbacks take [context.Context] first, so cancel, deadline,
+// and tracing apply to transforms, validators, envsubst, and schema
+// selectors.
 //
 // Reading:
 //
-//	c.Get("metadata.name")         // any, case-insensitive
-//	c.Has("server.tls.enabled")    // bool
-//	c.String("apiVersion")         // (string, error)
-//	c.IntOr("server.port", 8080)   // int with default
+//	c.Get[string]("metadata.name")  // case-insensitive
+//	c.Has("server.tls.enabled")     // bool
+//	c.GetOr("server.port", 8080)    // int with default
 //
 // Writing (only on *Configurable):
 //
@@ -387,7 +359,7 @@
 //   - [*Configuration.EachMap]: returns an iterator over map elements; non-map
 //     elements in the slice are silently skipped.
 //   - [*Configuration.Find]: returns the first map element where a named field
-//     equals a match string (case-insensitive via StringOr).
+//     equals a match string (case-insensitive via GetOr).
 //   - [*Configuration.FindFunc]: returns the first map element for which a
 //     predicate returns true; short-circuits as soon as a match is found.
 //
@@ -416,7 +388,7 @@
 //
 //	synthra.WithFile("config.yaml"),
 //	synthra.WithTransform(func(_ context.Context, v *synthra.Configurable) error {
-//	    if v.StringOr("env", "dev") == "prod" {
+//	    if v.GetOr("env", "dev") == "prod" {
 //	        return v.Set("logging.level", "warn")
 //	    }
 //	    return nil
@@ -443,63 +415,15 @@
 //
 // # Accessing Configuration Values
 //
-// Type-specific methods return (value, error). Missing keys and failed
-// coercions are errors; use [errors.Is] with [ErrKeyNotFound] or [ErrNilConfig]
-// as needed. Methods on a nil [*Synthra] return [ErrNilConfig].
+// [Configuration.Get] and [Synthra.Get] return (value, error). Missing keys
+// and failed coercions are errors; use [errors.Is] with [ErrKeyNotFound] or
+// [ErrNilConfig]. A nil receiver on either Get returns [ErrNilConfig].
 //
-//	// Basic types (strict)
-//	port, err := cfg.Int("server.port")
+//	port, err := cfg.Get[int]("server.port")
 //	if err != nil {
 //	    return err
 //	}
-//	host, err := cfg.String("server.host")
-//	if err != nil {
-//	    return err
-//	}
-//	debug, err := cfg.Bool("debug")
-//	if err != nil {
-//	    return err
-//	}
-//	rate, err := cfg.Float64("rate")
-//	if err != nil {
-//	    return err
-//	}
-//
-//	// Optional keys with defaults (no error when missing)
-//	host := cfg.StringOr("server.host", "localhost")
-//	port := cfg.IntOr("server.port", 8080)
-//
-//	// Collections (strict)
-//	tags, err := cfg.StringSlice("tags")
-//	if err != nil {
-//	    return err
-//	}
-//	ports, err := cfg.IntSlice("ports")
-//	if err != nil {
-//	    return err
-//	}
-//	metadata, err := cfg.StringMap("metadata")
-//	if err != nil {
-//	    return err
-//	}
-//
-//	// Time-related (strict)
-//	timeout, err := cfg.Duration("timeout")
-//	if err != nil {
-//	    return err
-//	}
-//	startTime, err := cfg.Time("start_time")
-//	if err != nil {
-//	    return err
-//	}
-//
-// Generic [Get] for typed reads (same missing-key errors; primitive coercion
-// matches [GetOr] for unsupported kinds):
-//
-//	port, err := synthra.Get[int](cfg, "server.port")
-//	if err != nil {
-//	    log.Fatalf("port configuration required: %v", err)
-//	}
+//	host := cfg.GetOr("server.host", "localhost")
 //
 // # Configuration Dumping
 //
@@ -516,9 +440,12 @@
 // # Thread Safety
 //
 // Synthra is safe for concurrent use by multiple goroutines.
-// Configuration loading and reading are protected by internal locks.
-// Multiple goroutines can safely call Load() and access configuration
-// values simultaneously.
+// [Synthra.Load] serializes binding and the snapshot store. Source load
+// and pipeline steps can overlap across concurrent Load calls. The
+// snapshot is replaced atomically on success. [Synthra.Get],
+// [Synthra.GetOr], and [Synthra.Values] read the current snapshot and
+// do not take a lock. Multiple goroutines can call Load and read
+// values at the same time.
 //
 // # Escape hatches
 //
@@ -534,13 +461,12 @@
 // failures are returned as [*ConfigError], shaped like [os.PathError]:
 // Op names the entrypoint ([OpNew], [OpLoad], [OpDump], or [OpGet]); Path is
 // a diagnostic locator whose meaning depends on Op; Err is the cause for
-// [errors.Unwrap], [errors.Is], and [errors.As].
+// [errors.Unwrap], [errors.Is], and [errors.AsType].
 //
-// Use [errors.As] to inspect the structured error and switch on Op:
+// Use [errors.AsType] to inspect the structured error and switch on Op:
 //
 //	if err := cfg.Load(ctx); err != nil {
-//	    var ce *synthra.ConfigError
-//	    if errors.As(err, &ce) {
+//	    if ce, ok := errors.AsType[*synthra.ConfigError](err); ok {
 //	        switch ce.Op {
 //	        case synthra.OpLoad:
 //	            log.Error("load failed", "path", ce.Path, "err", ce.Err)
@@ -552,19 +478,18 @@
 // Use [errors.Is] for fixed outcomes such as a missing key, nil receiver,
 // or nil context:
 //
-//	_, err := cfg.Int("server.port")
+//	_, err := cfg.Get[int]("server.port")
 //	if errors.Is(err, synthra.ErrKeyNotFound) {
 //	    return useDefaultPort()
 //	}
 //
 // [New] may return [errors.Join] of multiple [*ConfigError] values. A single
-// [errors.As] finds the first in the tree; to log every construction error,
+// [errors.AsType] finds the first in the tree; to log every construction error,
 // iterate using the [errors.Join] unwrap slice (see [errors.Join]).
 //
 // # Examples
 //
-// See the examples directory for complete working examples demonstrating
-// various configuration patterns and use cases including:
+// Working programs live in examples/:
 //
 //   - examples/basic: YAML file and struct binding
 //   - examples/webapp: YAML defaults, env overrides, binding, and Validate
@@ -576,7 +501,4 @@
 //   - examples/multi-schema: two-phase validation with WithJSONSchemaFunc
 //     and EachMap
 //   - examples/consul: optional Consul source with WithIf
-//
-// For more details, see the package documentation at
-// https://pkg.go.dev/gopherly.dev/synthra
 package synthra

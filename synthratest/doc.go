@@ -17,7 +17,7 @@
 //
 // It depends on [github.com/stretchr/testify/require] for concise failures.
 // Helpers that take [testing.T] call [testing.T.Helper] so failures report
-// the caller’s line.
+// the caller's line.
 //
 // # Map-backed configuration
 //

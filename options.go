@@ -49,8 +49,7 @@ func WithSource(loader Source) Option {
 	}
 }
 
-// WithIf returns an Option that applies the provided options only when
-// condition is true.
+// WithIf applies opts only when condition is true.
 // When condition is false, this option is a no-op.
 //
 // Example:
@@ -72,11 +71,9 @@ func WithIf(condition bool, opts ...Option) Option {
 	}
 }
 
-// WithFileDumper returns an Option that configures the Synthra instance
-// to dump configuration data to a file.
-// The format is automatically detected from the file extension (.yaml,
-// .yml, .json, .toml).
-// For files without extensions or custom formats, use WithFileDumperAs instead.
+// WithFileDumper writes the merged configuration to path.
+// The codec is chosen from the extension (.yaml, .yml, .json, .toml).
+// For a file without an extension, use [WithFileDumperAs].
 //
 // Paths support environment variable expansion using ${VAR} or $VAR syntax.
 // Example: "${LOG_DIR}/config.yaml" expands to "/var/log/config.yaml"
@@ -123,11 +120,9 @@ func WithDumper(d Dumper) Option {
 	}
 }
 
-// WithFile returns an Option that configures the Synthra instance to
-// load configuration data from a file.
-// The format is automatically detected from the file extension (.yaml,
-// .yml, .json, .toml).
-// For files without extensions or custom formats, use WithFileAs instead.
+// WithFile loads configuration from path.
+// The codec is chosen from the extension (.yaml, .yml, .json, .toml).
+// For a file without an extension, use [WithFileAs].
 //
 // Paths support environment variable expansion using ${VAR} or $VAR syntax.
 // Example: "${CONFIG_DIR}/app.yaml" expands to "/etc/myapp/app.yaml"
@@ -153,7 +148,7 @@ func WithFile(path string) Option {
 	}
 }
 
-// WithFileFS returns an Option that loads configuration from path inside fsys.
+// WithFileFS loads configuration from path inside fsys.
 // The format is detected from path's file extension, like [WithFile].
 // Paths support environment variable expansion using ${VAR} or $VAR syntax.
 //
@@ -182,10 +177,9 @@ func WithFileFS(fsys fs.FS, path string) Option {
 	}
 }
 
-// WithFileFSAs returns an Option that loads configuration from path inside
-// fsys using an explicit decoder. It combines [WithFileFS] (embedded
-// filesystem) with [WithFileAs] (explicit decoder) for files that have no
-// extension or need a format override.
+// WithFileFSAs loads configuration from path inside fsys using decoder.
+// Use it when the file has no extension or you need to override the
+// codec, same idea as [WithFileAs] on an [io/fs.FS].
 //
 // Paths support environment variable expansion using ${VAR} or $VAR syntax.
 // If fsys is nil, [New] returns a validation error.
@@ -210,12 +204,9 @@ func WithFileFSAs(fsys fs.FS, path string, decoder codec.Decoder) Option {
 	}
 }
 
-// WithEnv returns an Option that configures the Synthra instance to load
-// configuration data from environment variables.
-// The prefix parameter specifies the prefix for the environment variables
-// to be loaded.
-// Environment variables are converted to lowercase and underscores create
-// nested structures.
+// WithEnv loads environment variables with the given prefix.
+// Names are lowercased; underscores become nested keys
+// (APP_SERVER_PORT becomes server.port).
 //
 // Example:
 //
@@ -229,10 +220,9 @@ func WithEnv(prefix string) Option {
 	}
 }
 
-// WithConsul returns an Option that configures the Synthra instance to
-// load configuration data from a Consul server.
-// The format is automatically detected from the path extension.
-// For custom formats, use WithConsulAs instead.
+// WithConsul loads configuration from a Consul key.
+// The codec is chosen from the path extension.
+// For an explicit decoder, use [WithConsulAs].
 //
 // CONSUL_HTTP_ADDR is required. If it is not set, New/MustNew returns a
 // validation error at construction.
@@ -265,10 +255,8 @@ func WithConsul(path string) Option {
 	}
 }
 
-// WithFileAs returns an Option that configures the Synthra instance to
-// load configuration data from a file with explicit decoder.
-// Use this when the file doesn't have an extension or when you need to
-// override the format detection.
+// WithFileAs loads configuration from path using decoder.
+// Use it when the file has no extension or the extension is wrong.
 //
 // Paths support environment variable expansion using ${VAR} or $VAR syntax.
 // Example: "${CONFIG_DIR}/app" expands to "/etc/myapp/app" when
@@ -287,9 +275,7 @@ func WithFileAs(path string, decoder codec.Decoder) Option {
 	}
 }
 
-// WithConsulAs returns an Option that configures the Synthra instance to
-// load configuration data from a Consul server with explicit decoder.
-// Use this when you need to override the format detection.
+// WithConsulAs loads configuration from a Consul key using decoder.
 //
 // CONSUL_HTTP_ADDR is required. If it is not set, New/MustNew returns a
 // validation error at construction.
@@ -334,10 +320,8 @@ func addConsulSource(cfg *config, opName, path string, decoder codec.Decoder) {
 	cfg.sources = append(cfg.sources, l)
 }
 
-// WithContent returns an Option that configures the Synthra instance to
-// load configuration data from a byte slice.
-// The decoder parameter specifies how to decode the data (e.g.,
-// codec.YAML, codec.JSON).
+// WithContent loads configuration from data using decoder
+// ([codec.YAML], [codec.JSON], and the rest).
 //
 // Example:
 //
@@ -351,10 +335,8 @@ func WithContent(data []byte, decoder codec.Decoder) Option {
 	}
 }
 
-// WithFileDumperAs returns an Option that configures the Synthra instance
-// to dump configuration data to a file with explicit encoder.
-// Use this when the file doesn't have an extension or when you need to
-// override the format detection.
+// WithFileDumperAs writes the merged configuration to path using encoder.
+// Use it when the file has no extension or the extension is wrong.
 //
 // Paths support environment variable expansion using ${VAR} or $VAR syntax.
 // Example: "${OUTPUT_DIR}/config" expands to "/tmp/config" when OUTPUT_DIR=/tmp
@@ -449,9 +431,9 @@ func WithBinding[T any](target *T, opts ...BindingOption[T]) Option {
 // OnBound registers a function that runs against the bound struct after
 // decode and applyDefaults, but before [Validator.Validate].
 //
-// Use OnBound for type-safe normalization — lowercasing log levels,
-// computing derived fields, applying region-based defaults. For map-level
-// work before binding, use [WithTransform].
+// Use OnBound to normalize the bound struct: lowercase log levels,
+// derived fields, region defaults. For map-level work before binding,
+// use [WithTransform].
 //
 // The function must not be nil. Multiple OnBound hooks run in registration
 // order; the first error stops the pipeline.
@@ -510,17 +492,17 @@ func WithTag(tagName string) Option {
 //
 // Synthra supports JSON Schema drafts 4, 6, 7, 2019-09, and 2020-12.
 //
-// # Automatic defaults
+// # Defaults
 //
 // Synthra extracts every "default" value declared in the schema and applies it
 // to any key that is missing from the current values map. Defaults are applied
 // before validation, so the schema validator always sees a fully populated map.
 //
 // Defaults are applied recursively at every level:
-//   - "properties" — fills missing fixed-name keys in an object
-//   - "patternProperties" — fills missing keys inside every existing map entry
+//   - "properties": fills missing fixed-name keys in an object
+//   - "patternProperties": fills missing keys inside every existing map entry
 //     whose name matches the regular-expression pattern
-//   - "items" — fills missing keys inside each element of an array
+//   - "items": fills missing keys inside each element of an array
 //
 // User-provided values are never overridden; only absent keys are filled.
 //
@@ -568,12 +550,11 @@ func WithJSONSchema(schema []byte) Option {
 	}
 }
 
-// WithJSONSchemaFunc registers a dynamic schema selector as a pipeline step.
-// The selector is called during [Synthra.Load] with the current
-// [context.Context] and [*Configurable] and returns the JSON Schema bytes to
-// use at that point in the pipeline. This enables the schema to be chosen
-// based on a value already present in the config — for example an apiVersion
-// field — without requiring a two-pass read.
+// WithJSONSchemaFunc registers a schema selector as a pipeline step.
+// During [Synthra.Load] the selector receives the current
+// [context.Context] and [*Configurable] and returns the JSON Schema
+// bytes for that step. Use it when the schema depends on a value
+// already in the map, such as apiVersion.
 //
 // The bytes returned by the selector are compiled and the schema's "default"
 // values are extracted and applied before validation runs, exactly as with
@@ -591,12 +572,12 @@ func WithJSONSchema(schema []byte) Option {
 //
 // The selector function must not be nil.
 //
-// Example — select schema version from the config's own apiVersion key:
+// Example: select schema version from the config's own apiVersion key:
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("deployah.yaml"),
 //	    synthra.WithJSONSchemaFunc(func(ctx context.Context, v *synthra.Configurable) ([]byte, error) {
-//	        version := v.StringOr("apiVersion", "")
+//	        version := v.GetOr("apiVersion", "")
 //	        if version == "" {
 //	            return nil, errors.New("apiVersion is required")
 //	        }
@@ -604,7 +585,7 @@ func WithJSONSchema(schema []byte) Option {
 //	    }),
 //	)
 //
-// Example — two-phase validation (validate before and after substitution):
+// Example: two-phase validation (validate before and after substitution):
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("manifest.yaml"),
@@ -647,7 +628,7 @@ func WithJSONSchemaFunc(selector func(context.Context, *Configurable) ([]byte, e
 //	cfg, err := synthra.New(
 //	    synthra.WithFile("config.yaml"),
 //	    synthra.WithValidator(func(ctx context.Context, c *synthra.Configuration) error {
-//	        port := c.IntOr("port", 0)
+//	        port := c.GetOr("port", 0)
 //	        if port < 1 || port > 65535 {
 //	            return fmt.Errorf("port %d out of range", port)
 //	        }
@@ -677,12 +658,12 @@ func WithValidator(fn func(context.Context, *Configuration) error) Option {
 //
 // Multiple transforms are applied in registration order.
 //
-// Example — normalize log level to lowercase, then validate with a schema:
+// Example: normalize log level to lowercase, then validate with a schema:
 //
 //	cfg := synthra.MustNew(
 //	    synthra.WithFile("config.yaml"),
 //	    synthra.WithTransform(func(ctx context.Context, v *synthra.Configurable) error {
-//	        if level, err := v.String("log_level"); err == nil {
+//	        if level, err := v.Get[string]("log_level"); err == nil {
 //	            return v.Set("log_level", strings.ToLower(level))
 //	        }
 //	        return nil
@@ -755,7 +736,7 @@ func WithEnvSubst() Option {
 //	    }),
 //	)
 //	// If config.yaml contains: host: "app-${ENV}.example.com"
-//	// After Load: cfg.Get("host") => "app-production.example.com"
+//	// After Load: cfg.Get[string]("host") => "app-production.example.com"
 func WithEnvSubstMap(m map[string]string) Option {
 	return func(cfg *config) {
 		cfg.steps = append(cfg.steps, newEnvsubstStep(func(name string) (string, bool) {
@@ -774,7 +755,7 @@ func WithEnvSubstMap(m map[string]string) Option {
 // source. The function must not be nil. A nil lookup returned at Load
 // time is an error.
 //
-// Example — prefix OS environment lookups:
+// Example: prefix OS environment lookups:
 //
 //	lookup := func(_ context.Context, _ *synthra.Configurable) (func(string) (string, bool), error) {
 //	    return func(name string) (string, bool) {

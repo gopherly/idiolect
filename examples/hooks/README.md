@@ -1,6 +1,6 @@
 # Hooks example
 
-Demonstrates all three hook points in one pipeline, showing the exact order they run.
+Shows the three hook points in one pipeline, in the order they run.
 
 ## What it shows
 
@@ -37,4 +37,4 @@ The tests cover:
 
 1. Hook points are **ordered**: transforms run before validators, which run before binding, which runs before `OnBound`.
 2. `OnBound[T]` is **type-safe**: passing a mismatched `OnBound[Other]` is a compile error, not a runtime panic.
-3. `WithValidator` operates on the raw `*Values` map, making cross-field checks easy without Go struct reflection.
+3. `WithValidator` receives a read-only `*Configuration`. Cross-field checks do not need struct reflection.

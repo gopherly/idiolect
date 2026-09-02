@@ -34,16 +34,16 @@ func TestCodecs_MergeJSONThenTOML(t *testing.T) {
 	)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	app, err := cfg.String("app")
+	app, err := cfg.Get[string]("app")
 	require.NoError(t, err)
 	require.Equal(t, "formats-demo", app)
 
 	// TOML overrides the listen.port from 3000 (JSON) to 4000 (TOML).
-	listenPort, err := cfg.Int("listen.port")
+	listenPort, err := cfg.Get[int]("listen.port")
 	require.NoError(t, err)
 	require.Equal(t, 4000, listenPort)
 
-	region, err := cfg.String("meta.region")
+	region, err := cfg.Get[string]("meta.region")
 	require.NoError(t, err)
 	require.Equal(t, "local", region)
 }

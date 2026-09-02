@@ -60,15 +60,15 @@ environments:
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	apiVersion, err := cfg.String("apiversion")
+	apiVersion, err := cfg.Get[string]("apiversion")
 	require.NoError(t, err)
 	assert.Equal(t, "v1-alpha.1", apiVersion)
 
-	service, err := cfg.String("service")
+	service, err := cfg.Get[string]("service")
 	require.NoError(t, err)
 	assert.Equal(t, "my-service", service)
 
-	port, err := cfg.Int("port")
+	port, err := cfg.Get[int]("port")
 	require.NoError(t, err)
 	assert.Equal(t, 9090, port)
 }
@@ -86,7 +86,7 @@ environments:
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	service, err := cfg.String("service")
+	service, err := cfg.Get[string]("service")
 	require.NoError(t, err)
 	assert.Equal(t, "resolved-service", service)
 }
@@ -145,8 +145,8 @@ environments:
 	require.NoError(t, err)
 	require.NoError(t, cfg.Load(context.Background()))
 
-	envs, ok := cfg.Get("environments").([]any)
-	require.True(t, ok)
+	envs, err := cfg.Get[[]any]("environments")
+	require.NoError(t, err)
 	require.Len(t, envs, 1)
 
 	env, ok := envs[0].(map[string]any)

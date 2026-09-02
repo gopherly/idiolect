@@ -17,13 +17,10 @@ package synthra
 
 import "context"
 
-// Dumper defines the interface for configuration dumpers.
-// Implementations write configuration data to various destinations
-// such as files or remote services.
+// Dumper writes a configuration map to a destination such as a file.
 //
-// Dump must be safe to call concurrently.
+// Dump must be safe to call concurrently. Implementations must not
+// modify values.
 type Dumper interface {
-	// Dump writes the configuration values to a destination.
-	// The values map should not be modified by implementations.
 	Dump(ctx context.Context, values map[string]any) error
 }

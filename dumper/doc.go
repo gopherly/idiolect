@@ -12,24 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package dumper provides configuration dumper implementations.
+// Package dumper writes configuration to a destination such as a file.
 //
-// Types here satisfy [gopherly.dev/synthra.Dumper] for use with
-// [gopherly.dev/synthra.WithDumper] and related options. Dumpers write
-// configuration data to various destinations such as files or remote services.
+// Types implement [gopherly.dev/synthra.Dumper] for
+// [gopherly.dev/synthra.WithDumper] and related options.
 //
-// # Available Dumpers
+// # Dumpers
 //
-//   - File: Write configuration to files with various formats
+//   - File: write a file in JSON, YAML, or TOML
 //
 // # Example
-//
-// Creating a file dumper:
 //
 //	fileDumper := dumper.NewFile("output.yaml", codec.YAML)
 //	err := fileDumper.Dump(context.Background(), &configMap)
 //
-// Creating a file dumper with custom permissions:
+// With explicit permissions (0600 for secrets):
 //
 //	fileDumper := dumper.NewFileWithPermissions("output.yaml", codec.YAML, 0600)
 package dumper

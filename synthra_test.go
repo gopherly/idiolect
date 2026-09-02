@@ -39,70 +39,14 @@ import (
 
 func mustString(t *testing.T, cfg *Synthra, key string) string {
 	t.Helper()
-	v, err := cfg.String(key)
+	v, err := cfg.Get[string](key)
 	require.NoError(t, err)
 	return v
 }
 
 func mustInt(t *testing.T, cfg *Synthra, key string) int {
 	t.Helper()
-	v, err := cfg.Int(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustBool(t *testing.T, cfg *Synthra, key string) bool {
-	t.Helper()
-	v, err := cfg.Bool(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustInt64(t *testing.T, cfg *Synthra, key string) int64 {
-	t.Helper()
-	v, err := cfg.Int64(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustFloat64(t *testing.T, cfg *Synthra, key string) float64 {
-	t.Helper()
-	v, err := cfg.Float64(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustTime(t *testing.T, cfg *Synthra, key string) time.Time {
-	t.Helper()
-	v, err := cfg.Time(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustDuration(t *testing.T, cfg *Synthra, key string) time.Duration {
-	t.Helper()
-	v, err := cfg.Duration(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustIntSlice(t *testing.T, cfg *Synthra, key string) []int {
-	t.Helper()
-	v, err := cfg.IntSlice(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustStringSlice(t *testing.T, cfg *Synthra, key string) []string {
-	t.Helper()
-	v, err := cfg.StringSlice(key)
-	require.NoError(t, err)
-	return v
-}
-
-func mustStringMap(t *testing.T, cfg *Synthra, key string) map[string]any {
-	t.Helper()
-	v, err := cfg.StringMap(key)
+	v, err := cfg.Get[int](key)
 	require.NoError(t, err)
 	return v
 }
@@ -1015,7 +959,14 @@ func TestGet(t *testing.T) {
 			t.Parallel()
 
 			cfg := loadTestConfig(t, tt.conf)
-			got := cfg.Get(tt.key)
+			if tt.want == nil {
+				_, err := cfg.Get[any](tt.key)
+				require.Error(t, err)
+				assert.ErrorIs(t, err, ErrKeyNotFound)
+				return
+			}
+			got, err := cfg.Get[any](tt.key)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -1025,43 +976,84 @@ func TestGet_EmptyKey(t *testing.T) {
 	t.Parallel()
 
 	cfg := loadTestConfig(t, map[string]any{"foo": "bar"})
+	tests := []struct {
+		name string
+		get  func() (any, error)
+	}{
+		{"any", func() (any, error) { return cfg.Get[any]("") }},
+		{"string", func() (any, error) { return cfg.Get[string]("") }},
+	}
 
-	got := cfg.Get("")
-	assert.Nil(t, got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tt.get()
+			require.ErrorIs(t, err, ErrKeyNotFound)
+		})
+	}
+}
 
-	_, err := Get[string](cfg, "")
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "not found")
+func TestGet_StoredNil(t *testing.T) {
+	t.Parallel()
+
+	cfg := loadTestConfig(t, map[string]any{
+		"empty": nil,
+		"db":    map[string]any{"host": nil},
+	})
+	tests := []struct {
+		name       string
+		path       string
+		get        func(string) (any, error)
+		wantInKeys bool
+	}{
+		{"top-level", "empty", func(p string) (any, error) { return cfg.Get[string](p) }, true},
+		{"nested", "db.host", func(p string) (any, error) { return cfg.Get[string](p) }, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.False(t, cfg.Configuration().Has(tt.path))
+			_, err := tt.get(tt.path)
+			require.ErrorIs(t, err, ErrKeyNotFound)
+			assert.Equal(t, "fallback", cfg.GetOr(tt.path, "fallback"))
+			if tt.wantInKeys {
+				assert.Contains(t, cfg.Configuration().Keys(), tt.path)
+			}
+		})
+	}
 }
 
 func TestGet_MissingKeyReturnsError(t *testing.T) {
 	t.Parallel()
 
 	cfg := loadTestConfig(t, map[string]any{"foo": "bar"})
+	tests := []struct {
+		name string
+		get  func() (any, error)
+	}{
+		{"int", func() (any, error) { return cfg.Get[int]("missing") }},
+		{"string", func() (any, error) { return cfg.Get[string]("missing") }},
+		{"bool", func() (any, error) { return cfg.Get[bool]("missing") }},
+	}
 
-	_, err := Get[int](cfg, "missing")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrKeyNotFound)
-
-	_, err = Get[string](cfg, "missing")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrKeyNotFound)
-
-	_, err = Get[bool](cfg, "missing")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrKeyNotFound)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tt.get()
+			require.ErrorIs(t, err, ErrKeyNotFound)
+		})
+	}
 }
 
-func TestGet_StringAsIntCoercesViaCast(t *testing.T) {
+func TestGet_InvalidIntString(t *testing.T) {
 	t.Parallel()
 
 	cfg := loadTestConfig(t, map[string]any{"port": "not-a-number"})
 
-	// Generic [Get] uses the same coercion path as [GetOr]; invalid numeric
-	// strings coerce to zero without an error (see [convertToType]).
-	v, err := Get[int](cfg, "port")
-	require.NoError(t, err)
-	assert.Equal(t, 0, v)
+	_, err := cfg.Get[int]("port")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "port")
 }
 
 func TestGet_NilConfigAndKeyNotFoundAndConversionError(t *testing.T) {
@@ -1070,7 +1062,7 @@ func TestGet_NilConfigAndKeyNotFoundAndConversionError(t *testing.T) {
 	t.Run("nil config returns error", func(t *testing.T) {
 		t.Parallel()
 		var cfg *Synthra
-		_, err := Get[string](cfg, "key")
+		_, err := cfg.Get[string]("key")
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrNilConfig)
 	})
@@ -1078,7 +1070,7 @@ func TestGet_NilConfigAndKeyNotFoundAndConversionError(t *testing.T) {
 	t.Run("key not found returns error", func(t *testing.T) {
 		t.Parallel()
 		cfg := loadTestConfig(t, map[string]any{"foo": "bar"})
-		_, err := Get[int](cfg, "nonexistent")
+		_, err := cfg.Get[int]("nonexistent")
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrKeyNotFound)
 	})
@@ -1087,7 +1079,7 @@ func TestGet_NilConfigAndKeyNotFoundAndConversionError(t *testing.T) {
 		t.Parallel()
 		type customType struct{ X int }
 		cfg := loadTestConfig(t, map[string]any{"key": "string-value"})
-		_, err := Get[customType](cfg, "key")
+		_, err := cfg.Get[customType]("key")
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "cannot convert")
 		assert.ErrorContains(t, err, "key")
@@ -1097,26 +1089,22 @@ func TestGet_NilConfigAndKeyNotFoundAndConversionError(t *testing.T) {
 func TestGetOr(t *testing.T) {
 	t.Parallel()
 
-	t.Run("key present returns value", func(t *testing.T) {
-		t.Parallel()
-		cfg := loadTestConfig(t, map[string]any{"port": 9090})
-		got := GetOr(cfg, "port", 8080)
-		assert.Equal(t, 9090, got)
-	})
+	tests := []struct {
+		name string
+		cfg  *Synthra
+		want int
+	}{
+		{"key present", loadTestConfig(t, map[string]any{"port": 9090}), 9090},
+		{"key missing", loadTestConfig(t, map[string]any{"foo": "bar"}), 8080},
+		{"nil config", nil, 8080},
+	}
 
-	t.Run("key missing returns default", func(t *testing.T) {
-		t.Parallel()
-		cfg := loadTestConfig(t, map[string]any{"foo": "bar"})
-		got := GetOr(cfg, "port", 8080)
-		assert.Equal(t, 8080, got)
-	})
-
-	t.Run("nil config returns default", func(t *testing.T) {
-		t.Parallel()
-		var cfg *Synthra
-		got := GetOr(cfg, "port", 8080)
-		assert.Equal(t, 8080, got)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.cfg.GetOr("port", 8080))
+		})
+	}
 }
 
 func TestGet_UnsupportedType(t *testing.T) {
@@ -1126,7 +1114,7 @@ func TestGet_UnsupportedType(t *testing.T) {
 
 	cfg := loadTestConfig(t, map[string]any{"custom": "value"})
 
-	_, err := Get[myType](cfg, "custom")
+	_, err := cfg.Get[myType]("custom")
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "cannot convert")
 }
@@ -1165,258 +1153,87 @@ func TestGetTypedValues(t *testing.T) {
 	}
 
 	cfg := loadTestConfig(t, conf)
+	wantTime := time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC)
+	wantDur := 1*time.Hour + 2*time.Minute + 3*time.Second
 
 	tests := []struct {
-		name   string
-		testFn func(t *testing.T)
+		name string
+		get  func() (any, error)
+		want any
 	}{
-		{
-			name: "GetString",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.Equal(t, "foo", mustString(t, cfg, "str"))
-				v, err := Get[string](cfg, "str")
-				require.NoError(t, err)
-				assert.Equal(t, "foo", v)
-				_, err = Get[string](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetBool",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.True(t, mustBool(t, cfg, "bool"))
-				b, err := Get[bool](cfg, "boolstr")
-				require.NoError(t, err)
-				assert.True(t, b)
-				_, err = Get[bool](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetInt",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.Equal(t, 42, mustInt(t, cfg, "int"))
-				i, err := Get[int](cfg, "intstr")
-				require.NoError(t, err)
-				assert.Equal(t, 42, i)
-				_, err = Get[int](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetInt8",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				i8, err := Get[int8](cfg, "int8")
-				require.NoError(t, err)
-				assert.Equal(t, int8(8), i8)
-				_, err = Get[int8](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetInt16",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				i16, err := Get[int16](cfg, "int16")
-				require.NoError(t, err)
-				assert.Equal(t, int16(16), i16)
-				_, err = Get[int16](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetInt32",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				i32, err := Get[int32](cfg, "int32")
-				require.NoError(t, err)
-				assert.Equal(t, int32(32), i32)
-				_, err = Get[int32](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetInt64",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.Equal(t, int64(64), mustInt64(t, cfg, "int64"))
-				i64, err := Get[int64](cfg, "int64")
-				require.NoError(t, err)
-				assert.Equal(t, int64(64), i64)
-				_, err = Get[int64](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetUint8",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				u8, err := Get[uint8](cfg, "uint8")
-				require.NoError(t, err)
-				assert.Equal(t, uint8(8), u8)
-				_, err = Get[uint8](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetUint",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				u, err := Get[uint](cfg, "uint")
-				require.NoError(t, err)
-				assert.Equal(t, uint(7), u)
-				_, err = Get[uint](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetUint16",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				u16, err := Get[uint16](cfg, "uint16")
-				require.NoError(t, err)
-				assert.Equal(t, uint16(16), u16)
-				_, err = Get[uint16](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetUint32",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				u32, err := Get[uint32](cfg, "uint32")
-				require.NoError(t, err)
-				assert.Equal(t, uint32(32), u32)
-				_, err = Get[uint32](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetUint64",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				u64, err := Get[uint64](cfg, "uint64")
-				require.NoError(t, err)
-				assert.Equal(t, uint64(64), u64)
-				_, err = Get[uint64](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetFloat32",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				f32, err := Get[float32](cfg, "float32str")
-				require.NoError(t, err)
-				assert.InDelta(t, 2.5, float64(f32), 0.0001)
-				_, err = Get[float32](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetFloat64",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.InDelta(t, 3.14, mustFloat64(t, cfg, "float64"), 0.0001)
-				f64, err := Get[float64](cfg, "floatstr")
-				require.NoError(t, err)
-				assert.InDelta(t, 2.71, f64, 0.0001)
-				_, err = Get[float64](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetTime",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				tm, err := Get[time.Time](cfg, "time")
-				require.NoError(t, err)
-				assert.Equal(t, time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC), tm)
-				assert.Equal(t, time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC), mustTime(t, cfg, "time"))
-				_, err = Get[time.Time](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetDuration",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				d, err := Get[time.Duration](cfg, "duration")
-				require.NoError(t, err)
-				assert.Equal(t, 1*time.Hour+2*time.Minute+3*time.Second, d)
-				assert.Equal(t, 1*time.Hour+2*time.Minute+3*time.Second, mustDuration(t, cfg, "duration"))
-				_, err = Get[time.Duration](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetIntSlice",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.Equal(t, []int{1, 2, 3}, mustIntSlice(t, cfg, "intslice"))
-				is, err := Get[[]int](cfg, "intslice")
-				require.NoError(t, err)
-				assert.Equal(t, []int{1, 2, 3}, is)
-				_, err = Get[[]int](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetStringSlice",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.Equal(t, []string{"a", "b"}, mustStringSlice(t, cfg, "strslice"))
-				ss, err := Get[[]string](cfg, "strslice")
-				require.NoError(t, err)
-				assert.Equal(t, []string{"a", "b"}, ss)
-				_, err = Get[[]string](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetStringMap",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				assert.Equal(t, map[string]any{"a": 1}, mustStringMap(t, cfg, "map"))
-				m, err := Get[map[string]any](cfg, "map")
-				require.NoError(t, err)
-				assert.Equal(t, map[string]any{"a": 1}, m)
-				_, err = Get[map[string]any](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetStringMapString",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				ms, err := Get[map[string]string](cfg, "mapstr")
-				require.NoError(t, err)
-				assert.Equal(t, map[string]string{"a": "x"}, ms)
-				_, err = Get[map[string]string](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
-		{
-			name: "GetStringMapStringSlice",
-			testFn: func(t *testing.T) {
-				t.Helper()
-				mss, err := Get[map[string][]string](cfg, "mapstrslice")
-				require.NoError(t, err)
-				assert.Equal(t, map[string][]string{"a": {"x", "y"}}, mss)
-				_, err = Get[map[string][]string](cfg, "notfound")
-				assert.Error(t, err)
-			},
-		},
+		{"string", func() (any, error) { return cfg.Get[string]("str") }, "foo"},
+		{"bool", func() (any, error) { return cfg.Get[bool]("bool") }, true},
+		{"bool from string", func() (any, error) { return cfg.Get[bool]("boolstr") }, true},
+		{"int", func() (any, error) { return cfg.Get[int]("int") }, 42},
+		{"int from string", func() (any, error) { return cfg.Get[int]("intstr") }, 42},
+		{"int8", func() (any, error) { return cfg.Get[int8]("int8") }, int8(8)},
+		{"int16", func() (any, error) { return cfg.Get[int16]("int16") }, int16(16)},
+		{"int32", func() (any, error) { return cfg.Get[int32]("int32") }, int32(32)},
+		{"int64", func() (any, error) { return cfg.Get[int64]("int64") }, int64(64)},
+		{"uint8", func() (any, error) { return cfg.Get[uint8]("uint8") }, uint8(8)},
+		{"uint", func() (any, error) { return cfg.Get[uint]("uint") }, uint(7)},
+		{"uint16", func() (any, error) { return cfg.Get[uint16]("uint16") }, uint16(16)},
+		{"uint32", func() (any, error) { return cfg.Get[uint32]("uint32") }, uint32(32)},
+		{"uint64", func() (any, error) { return cfg.Get[uint64]("uint64") }, uint64(64)},
+		{"float32", func() (any, error) { return cfg.Get[float32]("float32") }, float32(1.5)},
+		{"float32 from string", func() (any, error) { return cfg.Get[float32]("float32str") }, float32(2.5)},
+		{"float64", func() (any, error) { return cfg.Get[float64]("float64") }, 3.14},
+		{"float64 from string", func() (any, error) { return cfg.Get[float64]("floatstr") }, 2.71},
+		{"time", func() (any, error) { return cfg.Get[time.Time]("time") }, wantTime},
+		{"duration", func() (any, error) { return cfg.Get[time.Duration]("duration") }, wantDur},
+		{"int slice", func() (any, error) { return cfg.Get[[]int]("intslice") }, []int{1, 2, 3}},
+		{"string slice", func() (any, error) { return cfg.Get[[]string]("strslice") }, []string{"a", "b"}},
+		{"string map", func() (any, error) { return cfg.Get[map[string]any]("map") }, map[string]any{"a": 1}},
+		{"string map string", func() (any, error) { return cfg.Get[map[string]string]("mapstr") }, map[string]string{"a": "x"}},
+		{"string map string slice", func() (any, error) { return cfg.Get[map[string][]string]("mapstrslice") }, map[string][]string{"a": {"x", "y"}}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			tt.testFn(t)
+			got, err := tt.get()
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestGetTypedValues_Missing(t *testing.T) {
+	t.Parallel()
+
+	cfg := loadTestConfig(t, map[string]any{"existing": "value"})
+	tests := []struct {
+		name string
+		get  func() (any, error)
+	}{
+		{"string", func() (any, error) { return cfg.Get[string]("notfound") }},
+		{"bool", func() (any, error) { return cfg.Get[bool]("notfound") }},
+		{"int", func() (any, error) { return cfg.Get[int]("notfound") }},
+		{"int8", func() (any, error) { return cfg.Get[int8]("notfound") }},
+		{"int16", func() (any, error) { return cfg.Get[int16]("notfound") }},
+		{"int32", func() (any, error) { return cfg.Get[int32]("notfound") }},
+		{"int64", func() (any, error) { return cfg.Get[int64]("notfound") }},
+		{"uint8", func() (any, error) { return cfg.Get[uint8]("notfound") }},
+		{"uint", func() (any, error) { return cfg.Get[uint]("notfound") }},
+		{"uint16", func() (any, error) { return cfg.Get[uint16]("notfound") }},
+		{"uint32", func() (any, error) { return cfg.Get[uint32]("notfound") }},
+		{"uint64", func() (any, error) { return cfg.Get[uint64]("notfound") }},
+		{"float32", func() (any, error) { return cfg.Get[float32]("notfound") }},
+		{"float64", func() (any, error) { return cfg.Get[float64]("notfound") }},
+		{"time", func() (any, error) { return cfg.Get[time.Time]("notfound") }},
+		{"duration", func() (any, error) { return cfg.Get[time.Duration]("notfound") }},
+		{"int slice", func() (any, error) { return cfg.Get[[]int]("notfound") }},
+		{"string slice", func() (any, error) { return cfg.Get[[]string]("notfound") }},
+		{"string map", func() (any, error) { return cfg.Get[map[string]any]("notfound") }},
+		{"string map string", func() (any, error) { return cfg.Get[map[string]string]("notfound") }},
+		{"string map string slice", func() (any, error) { return cfg.Get[map[string][]string]("notfound") }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tt.get()
+			require.ErrorIs(t, err, ErrKeyNotFound)
 		})
 	}
 }
@@ -1435,7 +1252,7 @@ func TestValidation(t *testing.T) {
 			name: "validator passes",
 			conf: map[string]any{"foo": "baz"},
 			validator: func(_ context.Context, r *Configuration) error {
-				if r.StringOr("foo", "") != "baz" {
+				if r.GetOr("foo", "") != "baz" {
 					return errors.New("foo must be 'baz'")
 				}
 				return nil
@@ -1446,7 +1263,7 @@ func TestValidation(t *testing.T) {
 			name: "validator fails",
 			conf: map[string]any{"foo": "bar"},
 			validator: func(_ context.Context, r *Configuration) error {
-				if r.StringOr("foo", "") != "baz" {
+				if r.GetOr("foo", "") != "baz" {
 					return errors.New("foo must be 'baz'")
 				}
 				return nil
@@ -1954,7 +1771,7 @@ func TestConcurrency(t *testing.T) {
 		wg := make(chan struct{})
 		for range 10 {
 			go func() {
-				_ = cfg.Get("foo")
+				_, _ = cfg.Get[any]("foo") //nolint:errcheck // concurrency stress
 				loadErr := cfg.Load(context.Background())
 				if loadErr != nil {
 					t.Error(loadErr)
@@ -1987,9 +1804,9 @@ func TestConcurrency(t *testing.T) {
 				defer func() { wg <- struct{}{} }()
 				for i := range 10 {
 					if i%2 == 0 {
-						_ = cfg.Get("foo")
-						_, _ = cfg.String("foo") //nolint:errcheck // concurrency stress
-						_, _ = cfg.Int("bar")    //nolint:errcheck // concurrency stress
+						_, _ = cfg.Get[any]("foo")    //nolint:errcheck // concurrency stress
+						_, _ = cfg.Get[string]("foo") //nolint:errcheck // concurrency stress
+						_, _ = cfg.Get[int]("bar")    //nolint:errcheck // concurrency stress
 						_ = cfg.Values()
 					} else {
 						loadErr := cfg.Load(context.Background())
@@ -2025,7 +1842,7 @@ func TestConcurrency(t *testing.T) {
 			wg.Add(1)
 			go func(index int) {
 				defer wg.Done()
-				s, serr := cfg.String("shared")
+				s, serr := cfg.Get[string]("shared")
 				if serr != nil {
 					t.Error(serr)
 					return
@@ -2066,62 +1883,64 @@ func TestNilConfigInstance(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{"String", func() error { _, err := cfg.String("any"); return err }},
-		{"Bool", func() error { _, err := cfg.Bool("any"); return err }},
-		{"Int", func() error { _, err := cfg.Int("any"); return err }},
-		{"Int64", func() error { _, err := cfg.Int64("any"); return err }},
-		{"Float64", func() error { _, err := cfg.Float64("any"); return err }},
-		{"Duration", func() error { _, err := cfg.Duration("any"); return err }},
-		{"Time", func() error { _, err := cfg.Time("any"); return err }},
-		{"StringSlice", func() error { _, err := cfg.StringSlice("any"); return err }},
-		{"IntSlice", func() error { _, err := cfg.IntSlice("any"); return err }},
-		{"StringMap", func() error { _, err := cfg.StringMap("any"); return err }},
+		{"any", func() error { _, err := cfg.Get[any]("any"); return err }},
+		{"string", func() error { _, err := cfg.Get[string]("any"); return err }},
+		{"bool", func() error { _, err := cfg.Get[bool]("any"); return err }},
+		{"int", func() error { _, err := cfg.Get[int]("any"); return err }},
+		{"int64", func() error { _, err := cfg.Get[int64]("any"); return err }},
+		{"float64", func() error { _, err := cfg.Get[float64]("any"); return err }},
+		{"duration", func() error { _, err := cfg.Get[time.Duration]("any"); return err }},
+		{"time", func() error { _, err := cfg.Get[time.Time]("any"); return err }},
+		{"string slice", func() error { _, err := cfg.Get[[]string]("any"); return err }},
+		{"int slice", func() error { _, err := cfg.Get[[]int]("any"); return err }},
+		{"string map", func() error { _, err := cfg.Get[map[string]any]("any"); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := tc.run()
-			require.Error(t, err)
-			assert.ErrorIs(t, err, ErrNilConfig)
+			require.ErrorIs(t, err, ErrNilConfig)
 		})
 	}
-
-	assert.Nil(t, cfg.Get("any"))
-
-	_, err := Get[string](cfg, "any")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrNilConfig)
 }
 
 func TestConfigOrMethods_NilConfigAndMissingKey(t *testing.T) {
 	t.Parallel()
 
-	t.Run("nil config returns default for Or methods", func(t *testing.T) {
-		t.Parallel()
-		var cfg *Synthra
-		assert.Equal(t, "default", cfg.StringOr("key", "default"))
-		assert.Equal(t, 8080, cfg.IntOr("key", 8080))
-		assert.Equal(t, int64(1024), cfg.Int64Or("key", 1024))
-		assert.Equal(t, 0.5, cfg.Float64Or("key", 0.5))
-		assert.True(t, cfg.BoolOr("key", true))
-		assert.Equal(t, 30*time.Second, cfg.DurationOr("key", 30*time.Second))
-		assert.Equal(t, []string{"a"}, cfg.StringSliceOr("key", []string{"a"}))
-		assert.Equal(t, []int{1}, cfg.IntSliceOr("key", []int{1}))
-		assert.Equal(t, map[string]any{"x": "y"}, cfg.StringMapOr("key", map[string]any{"x": "y"}))
-	})
+	var nilCfg *Synthra
+	missingCfg := loadTestConfig(t, map[string]any{"foo": "bar"})
+	tests := []struct {
+		name string
+		cfg  *Synthra
+		key  string
+		get  func(*Synthra, string) any
+		want any
+	}{
+		{"nil string", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, "default") }, "default"},
+		{"nil int", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, 8080) }, 8080},
+		{"nil int64", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, int64(1024)) }, int64(1024)},
+		{"nil float64", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, 0.5) }, 0.5},
+		{"nil bool", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, true) }, true},
+		{"nil duration", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, 30*time.Second) }, 30 * time.Second},
+		{"nil string slice", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, []string{"a"}) }, []string{"a"}},
+		{"nil int slice", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, []int{1}) }, []int{1}},
+		{"nil string map", nilCfg, "key", func(c *Synthra, key string) any { return c.GetOr(key, map[string]any{"x": "y"}) }, map[string]any{"x": "y"}},
+		{"missing string", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, "default") }, "default"},
+		{"missing int", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, 8080) }, 8080},
+		{"missing int64", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, int64(1024)) }, int64(1024)},
+		{"missing float64", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, 0.5) }, 0.5},
+		{"missing bool", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, true) }, true},
+		{"missing duration", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, 30*time.Second) }, 30 * time.Second},
+		{"missing string slice", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, []string{"a"}) }, []string{"a"}},
+		{"missing int slice", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, []int{1}) }, []int{1}},
+		{"missing string map", missingCfg, "missing", func(c *Synthra, key string) any { return c.GetOr(key, map[string]any{"x": "y"}) }, map[string]any{"x": "y"}},
+	}
 
-	t.Run("missing key returns default for Or methods", func(t *testing.T) {
-		t.Parallel()
-		cfg := loadTestConfig(t, map[string]any{"foo": "bar"})
-		assert.Equal(t, "default", cfg.StringOr("missing", "default"))
-		assert.Equal(t, 8080, cfg.IntOr("missing", 8080))
-		assert.Equal(t, int64(1024), cfg.Int64Or("missing", 1024))
-		assert.Equal(t, 0.5, cfg.Float64Or("missing", 0.5))
-		assert.True(t, cfg.BoolOr("missing", true))
-		assert.Equal(t, 30*time.Second, cfg.DurationOr("missing", 30*time.Second))
-		assert.Equal(t, []string{"a"}, cfg.StringSliceOr("missing", []string{"a"}))
-		assert.Equal(t, []int{1}, cfg.IntSliceOr("missing", []int{1}))
-		assert.Equal(t, map[string]any{"x": "y"}, cfg.StringMapOr("missing", map[string]any{"x": "y"}))
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.get(tt.cfg, tt.key))
+		})
+	}
 }
 
 func TestLargeConfiguration(t *testing.T) {
@@ -2204,34 +2023,50 @@ func TestConsistentReturnTypes(t *testing.T) {
 
 	cfg := loadTestConfig(t, map[string]any{"existing": "value"})
 
-	t.Run("slices return empty not nil", func(t *testing.T) {
-		intSlice, err := Get[[]int](cfg, "nonexistent")
-		require.Error(t, err)
-		assert.NotNil(t, intSlice)
-		assert.Len(t, intSlice, 0)
+	tests := []struct {
+		name string
+		get  func() (any, error)
+	}{
+		{
+			name: "[]int",
+			get: func() (any, error) {
+				return cfg.Get[[]int]("nonexistent")
+			},
+		},
+		{
+			name: "[]string",
+			get: func() (any, error) {
+				return cfg.Get[[]string]("nonexistent")
+			},
+		},
+		{
+			name: "map[string]any",
+			get: func() (any, error) {
+				return cfg.Get[map[string]any]("nonexistent")
+			},
+		},
+		{
+			name: "map[string]string",
+			get: func() (any, error) {
+				return cfg.Get[map[string]string]("nonexistent")
+			},
+		},
+		{
+			name: "map[string][]string",
+			get: func() (any, error) {
+				return cfg.Get[map[string][]string]("nonexistent")
+			},
+		},
+	}
 
-		stringSlice, err := Get[[]string](cfg, "nonexistent")
-		require.Error(t, err)
-		assert.NotNil(t, stringSlice)
-		assert.Len(t, stringSlice, 0)
-	})
-
-	t.Run("maps return empty not nil", func(t *testing.T) {
-		stringMap, err := Get[map[string]any](cfg, "nonexistent")
-		require.Error(t, err)
-		assert.NotNil(t, stringMap)
-		assert.Len(t, stringMap, 0)
-
-		stringMapString, err := Get[map[string]string](cfg, "nonexistent")
-		require.Error(t, err)
-		assert.NotNil(t, stringMapString)
-		assert.Len(t, stringMapString, 0)
-
-		stringMapStringSlice, err := Get[map[string][]string](cfg, "nonexistent")
-		require.Error(t, err)
-		assert.NotNil(t, stringMapStringSlice)
-		assert.Len(t, stringMapStringSlice, 0)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tt.get()
+			require.Error(t, err)
+			assert.Nil(t, got)
+		})
+	}
 }
 
 func TestCaseInsensitiveMerging(t *testing.T) {
@@ -2338,11 +2173,11 @@ func TestCaseInsensitiveMerging(t *testing.T) {
 
 			switch tt.getType {
 			case "string":
-				got, strErr := cfg.String(tt.key)
+				got, strErr := cfg.Get[string](tt.key)
 				require.NoError(t, strErr)
 				assert.Equal(t, tt.wantStr, got)
 			case "int":
-				got, intErr := cfg.Int(tt.key)
+				got, intErr := cfg.Get[int](tt.key)
 				require.NoError(t, intErr)
 				assert.Equal(t, tt.wantInt, got)
 			}
@@ -2525,64 +2360,52 @@ func TestLoad_FileDeletedAfterNew(t *testing.T) {
 	assert.Equal(t, OpLoad, ce.Op)
 }
 
-// TestTypedAccessors_CastFailure verifies that each strict typed accessor
-// returns a *ConfigError with Op=OpGet when the stored value cannot be
-// coerced to the requested type.
-func TestTypedAccessors_CastFailure(t *testing.T) {
+// TestGet_CastFailure verifies that Get returns a *ConfigError with
+// Op=OpGet when the stored value cannot be coerced to T.
+func TestGet_CastFailure(t *testing.T) {
 	t.Parallel()
 
-	// A nested map is unconvertible to numeric/scalar/slice types.
+	type unconvertible struct{}
 	cfg := loadTestConfig(t, map[string]any{
 		"nested":  map[string]any{"a": 1},
 		"numtext": "not-a-number",
 		"plain":   42,
+		"obj":     unconvertible{},
 	})
 
-	assertGetError := func(t *testing.T, err error, key string) {
-		t.Helper()
-		require.Error(t, err)
-		var ce *ConfigError
-		require.ErrorAs(t, err, &ce, "expected *ConfigError")
-		assert.Equal(t, OpGet, ce.Op)
-		assert.Equal(t, key, ce.Path)
+	tests := []struct {
+		name string
+		key  string
+		get  func() error
+	}{
+		{"int from map", "nested", func() error { _, err := cfg.Get[int]("nested"); return err }},
+		{"bool from map", "nested", func() error { _, err := cfg.Get[bool]("nested"); return err }},
+		{"duration from non-duration string", "numtext", func() error { _, err := cfg.Get[time.Duration]("numtext"); return err }},
+		{"time from non-time string", "numtext", func() error { _, err := cfg.Get[time.Time]("numtext"); return err }},
+		{"string map from non-map", "plain", func() error { _, err := cfg.Get[map[string]any]("plain"); return err }},
+		{"string from unconvertible", "obj", func() error { _, err := cfg.Get[string]("obj"); return err }},
+		{"int64 from unconvertible", "obj", func() error { _, err := cfg.Get[int64]("obj"); return err }},
+		{"string slice from unconvertible", "obj", func() error { _, err := cfg.Get[[]string]("obj"); return err }},
+		{"int slice from unconvertible", "obj", func() error { _, err := cfg.Get[[]int]("obj"); return err }},
 	}
 
-	t.Run("Int with map value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.Int("nested")
-		assertGetError(t, err, "nested")
-	})
-
-	t.Run("Bool with map value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.Bool("nested")
-		assertGetError(t, err, "nested")
-	})
-
-	t.Run("Duration with non-duration string", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.Duration("numtext")
-		assertGetError(t, err, "numtext")
-	})
-
-	t.Run("Time with non-time string", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.Time("numtext")
-		assertGetError(t, err, "numtext")
-	})
-
-	t.Run("StringMap with non-map value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.StringMap("plain")
-		assertGetError(t, err, "plain")
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.get()
+			require.Error(t, err)
+			var ce *ConfigError
+			require.ErrorAs(t, err, &ce)
+			assert.Equal(t, OpGet, ce.Op)
+			assert.Equal(t, tt.key, ce.Path)
+		})
+	}
 }
 
-// TestOrMethods_WrongTypeCoercesToZeroNotDefault documents that *Or methods
-// use the non-error cast variants: when a value exists but cannot be
-// coerced they return the cast zero value (e.g. 0, false) rather than the
-// caller-supplied default.
-func TestOrMethods_WrongTypeCoercesToZeroNotDefault(t *testing.T) {
+// TestGetOr_WrongTypeCoercesToZeroNotDefault documents that GetOr uses
+// the non-error cast path: when a value exists but cannot be coerced
+// it returns the cast zero (for example 0), not the caller default.
+func TestGetOr_WrongTypeCoercesToZeroNotDefault(t *testing.T) {
 	t.Parallel()
 
 	cfg := loadTestConfig(t, map[string]any{
@@ -2590,15 +2413,22 @@ func TestOrMethods_WrongTypeCoercesToZeroNotDefault(t *testing.T) {
 		"numtext": "hello",
 	})
 
-	// Key is present, value is unconvertible -> cast returns zero, not the default.
-	got := cfg.IntOr("numtext", 99)
-	assert.Equal(t, 0, got, "IntOr returns cast zero, not caller default, when value is present but not numeric")
+	tests := []struct {
+		name string
+		get  func() any
+		want any
+	}{
+		{"int", func() any { return cfg.GetOr("numtext", 99) }, 0},
+		{"int64", func() any { return cfg.GetOr("numtext", int64(99)) }, int64(0)},
+		{"float64", func() any { return cfg.GetOr("numtext", 3.14) }, 0.0},
+	}
 
-	got64 := cfg.Int64Or("numtext", int64(99))
-	assert.Equal(t, int64(0), got64)
-
-	gotF := cfg.Float64Or("numtext", 3.14)
-	assert.InDelta(t, 0.0, gotF, 0.0001)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.get())
+		})
+	}
 }
 
 func TestLoad_BindingInvalidDefaults(t *testing.T) {
@@ -2671,25 +2501,29 @@ func TestLoad_BindingNestedStructDefaults(t *testing.T) {
 func TestGetOr_ConversionFallback(t *testing.T) {
 	t.Parallel()
 
-	t.Run("string to int conversion succeeds", func(t *testing.T) {
-		t.Parallel()
-		cfg := loadTestConfig(t, map[string]any{"port": "9090"})
-		got := GetOr(cfg, "port", 8080)
-		assert.Equal(t, 9090, got)
-	})
+	type myType struct{ X int }
+	intCfg := loadTestConfig(t, map[string]any{"port": "9090"})
+	unknownCfg := loadTestConfig(t, map[string]any{"key": "value"})
+	tests := []struct {
+		name string
+		get  func() any
+		want any
+	}{
+		{"string to int", func() any { return intCfg.GetOr("port", 8080) }, 9090},
+		{"unknown type", func() any { return unknownCfg.GetOr("key", myType{X: 1}) }, myType{X: 1}},
+	}
 
-	t.Run("unconvertible type falls back to default", func(t *testing.T) {
-		t.Parallel()
-		type myType struct{ X int }
-		cfg := loadTestConfig(t, map[string]any{"key": "value"})
-		got := GetOr(cfg, "key", myType{X: 1})
-		assert.Equal(t, myType{X: 1}, got)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.get())
+		})
+	}
 }
 
-// TestOrMethods_KeyExistsHappyPath verifies that each *Or method returns the
-// stored value when the key exists and the type cast succeeds.
-func TestOrMethods_KeyExistsHappyPath(t *testing.T) {
+// TestGetOr_KeyExists verifies GetOr returns the stored value when the
+// key exists and the type cast succeeds.
+func TestGetOr_KeyExists(t *testing.T) {
 	t.Parallel()
 
 	cfg := loadTestConfig(t, map[string]any{
@@ -2701,89 +2535,54 @@ func TestOrMethods_KeyExistsHappyPath(t *testing.T) {
 		"meta":    map[string]any{"version": "1.0"},
 	})
 
-	assert.Equal(t, "localhost", cfg.StringOr("host", "default"))
-	assert.True(t, cfg.BoolOr("enabled", false))
-	assert.Equal(t, 30*time.Second, cfg.DurationOr("timeout", time.Minute))
-	assert.Equal(t, []string{"a", "b"}, cfg.StringSliceOr("tags", nil))
-	assert.Equal(t, []int{8080, 9090}, cfg.IntSliceOr("ports", nil))
-	assert.Equal(t, map[string]any{"version": "1.0"}, cfg.StringMapOr("meta", nil))
+	tests := []struct {
+		name string
+		get  func() any
+		want any
+	}{
+		{"string", func() any { return cfg.GetOr("host", "default") }, "localhost"},
+		{"bool", func() any { return cfg.GetOr("enabled", false) }, true},
+		{"duration", func() any { return cfg.GetOr("timeout", time.Minute) }, 30 * time.Second},
+		{"string slice", func() any { return cfg.GetOr[[]string]("tags", nil) }, []string{"a", "b"}},
+		{"int slice", func() any { return cfg.GetOr[[]int]("ports", nil) }, []int{8080, 9090}},
+		{"string map", func() any { return cfg.GetOr[map[string]any]("meta", nil) }, map[string]any{"version": "1.0"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.get())
+		})
+	}
 }
 
-// TestTimeOr covers all three paths of TimeOr: nil config, missing key,
-// and key present.
-func TestTimeOr(t *testing.T) {
+// TestGetOr_Time covers nil config, missing key, and a present time.
+func TestGetOr_Time(t *testing.T) {
 	t.Parallel()
 
 	want := time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC)
 	sentinel := time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	t.Run("nil config returns default", func(t *testing.T) {
-		t.Parallel()
-		var c *Synthra
-		assert.Equal(t, sentinel, c.TimeOr("ts", sentinel))
-	})
-
-	t.Run("missing key returns default", func(t *testing.T) {
-		t.Parallel()
-		cfg := loadTestConfig(t, map[string]any{"foo": "bar"})
-		assert.Equal(t, sentinel, cfg.TimeOr("missing", sentinel))
-	})
-
-	t.Run("key present returns parsed time", func(t *testing.T) {
-		t.Parallel()
-		cfg := loadTestConfig(t, map[string]any{"ts": "2023-01-01T12:00:00Z"})
-		assert.Equal(t, want, cfg.TimeOr("ts", sentinel))
-	})
-}
-
-// TestTypedAccessors_CastFailure_Additional verifies that String, Int64,
-// StringSlice, and IntSlice return an error when the stored value cannot be cast.
-func TestTypedAccessors_CastFailure_Additional(t *testing.T) {
-	t.Parallel()
-
-	// An anonymous struct is not handled by any cast function and produces an error.
-	type unconvertible struct{}
-
-	cfg := loadTestConfig(t, map[string]any{
-		"obj": unconvertible{},
-	})
-
-	assertCastErr := func(t *testing.T, err error, key string) {
-		t.Helper()
-		require.Error(t, err)
-		var ce *ConfigError
-		require.ErrorAs(t, err, &ce, "expected *ConfigError")
-		assert.Equal(t, OpGet, ce.Op)
-		assert.Equal(t, key, ce.Path)
+	tests := []struct {
+		name string
+		cfg  *Synthra
+		key  string
+		want time.Time
+	}{
+		{"nil config", nil, "ts", sentinel},
+		{"missing key", loadTestConfig(t, map[string]any{"foo": "bar"}), "missing", sentinel},
+		{"key present", loadTestConfig(t, map[string]any{"ts": "2023-01-01T12:00:00Z"}), "ts", want},
 	}
 
-	t.Run("String with unconvertible value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.String("obj")
-		assertCastErr(t, err, "obj")
-	})
-
-	t.Run("Int64 with unconvertible value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.Int64("obj")
-		assertCastErr(t, err, "obj")
-	})
-
-	t.Run("StringSlice with unconvertible value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.StringSlice("obj")
-		assertCastErr(t, err, "obj")
-	})
-
-	t.Run("IntSlice with unconvertible value", func(t *testing.T) {
-		t.Parallel()
-		_, err := cfg.IntSlice("obj")
-		assertCastErr(t, err, "obj")
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.cfg.GetOr(tt.key, sentinel))
+		})
+	}
 }
 
-// TestConvertToType_TypeMismatch covers the convertToType case arms that are only
-// reached when the stored type differs from T, so val.(T) fails first.
+// TestConvertToType_TypeMismatch verifies Get conversions that succeed
+// for types [github.com/spf13/cast] handles.
 func TestConvertToType_TypeMismatch(t *testing.T) {
 	t.Parallel()
 
@@ -2798,86 +2597,35 @@ func TestConvertToType_TypeMismatch(t *testing.T) {
 		"asuint32": "32",
 		"asuint16": "16",
 		"asuint8":  "8",
-		// JSON string — cast.ToStringMap parses it to map[string]any
-		"asmap": `{"k":"v"}`,
+		"asmap":    `{"k":"v"}`,
 	})
 
-	t.Run("int to string", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[string](cfg, "asstring")
-		require.NoError(t, err)
-		assert.Equal(t, "42", v)
-	})
+	tests := []struct {
+		name string
+		get  func() (any, error)
+		want any
+	}{
+		{"int to string", func() (any, error) { return cfg.Get[string]("asstring") }, "42"},
+		{"string to int64", func() (any, error) { return cfg.Get[int64]("asint64") }, int64(64)},
+		{"string to int32", func() (any, error) { return cfg.Get[int32]("asint32") }, int32(42)},
+		{"string to int16", func() (any, error) { return cfg.Get[int16]("asint16") }, int16(16)},
+		{"string to int8", func() (any, error) { return cfg.Get[int8]("asint8") }, int8(8)},
+		{"string to uint", func() (any, error) { return cfg.Get[uint]("asuint") }, uint(7)},
+		{"string to uint64", func() (any, error) { return cfg.Get[uint64]("asuint64") }, uint64(64)},
+		{"string to uint32", func() (any, error) { return cfg.Get[uint32]("asuint32") }, uint32(32)},
+		{"string to uint16", func() (any, error) { return cfg.Get[uint16]("asuint16") }, uint16(16)},
+		{"string to uint8", func() (any, error) { return cfg.Get[uint8]("asuint8") }, uint8(8)},
+		{"map from JSON string", func() (any, error) { return cfg.Get[map[string]any]("asmap") }, map[string]any{"k": "v"}},
+	}
 
-	t.Run("string to int64", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[int64](cfg, "asint64")
-		require.NoError(t, err)
-		assert.Equal(t, int64(64), v)
-	})
-
-	t.Run("string to int32", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[int32](cfg, "asint32")
-		require.NoError(t, err)
-		assert.Equal(t, int32(42), v)
-	})
-
-	t.Run("string to int16", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[int16](cfg, "asint16")
-		require.NoError(t, err)
-		assert.Equal(t, int16(16), v)
-	})
-
-	t.Run("string to int8", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[int8](cfg, "asint8")
-		require.NoError(t, err)
-		assert.Equal(t, int8(8), v)
-	})
-
-	t.Run("string to uint", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[uint](cfg, "asuint")
-		require.NoError(t, err)
-		assert.Equal(t, uint(7), v)
-	})
-
-	t.Run("string to uint64", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[uint64](cfg, "asuint64")
-		require.NoError(t, err)
-		assert.Equal(t, uint64(64), v)
-	})
-
-	t.Run("string to uint32", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[uint32](cfg, "asuint32")
-		require.NoError(t, err)
-		assert.Equal(t, uint32(32), v)
-	})
-
-	t.Run("string to uint16", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[uint16](cfg, "asuint16")
-		require.NoError(t, err)
-		assert.Equal(t, uint16(16), v)
-	})
-
-	t.Run("string to uint8", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[uint8](cfg, "asuint8")
-		require.NoError(t, err)
-		assert.Equal(t, uint8(8), v)
-	})
-
-	t.Run("map[string]any from JSON string", func(t *testing.T) {
-		t.Parallel()
-		v, err := Get[map[string]any](cfg, "asmap")
-		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"k": "v"}, v)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tt.get()
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 // TestApplyDefaults_InvalidTargets covers the guard clauses at the top of
@@ -3038,10 +2786,12 @@ func TestSynthraNilConfig(t *testing.T) {
 		assert.Empty(t, *vals)
 	})
 
-	t.Run("Get returns nil", func(t *testing.T) {
+	t.Run("Get on empty instance is a missing key", func(t *testing.T) {
 		t.Parallel()
 		s := &Synthra{}
-		assert.Nil(t, s.Get("any-key"))
+		_, err := s.Get[any]("any-key")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrKeyNotFound)
 	})
 
 	t.Run("Dump with nil snap succeeds", func(t *testing.T) {

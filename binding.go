@@ -28,9 +28,9 @@ import (
 // avoiding repeated reflection scans on repeated Load calls.
 var defaultsCache sync.Map // map[reflect.Type]bool
 
-// Validator is an interface for structs that can validate their own configuration.
-// The validation package uses the same contract (validation.Validator); a
-// type implementing either satisfies both.
+// Validator is implemented by bound structs that check themselves after
+// decode. The validation package uses the same contract
+// (validation.Validator); a type implementing either satisfies both.
 type Validator interface {
 	Validate() error
 }

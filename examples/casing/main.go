@@ -19,12 +19,12 @@
 //
 //	config-base.yaml has  ApiVersion: v1  (mixed case)
 //	config-override.yaml has  apiVersion: v2  (canonical casing)
-//	Result: ApiVersion: v2  — first source's casing wins; value overridden
+//	Result: ApiVersion: v2  (first source's casing wins; value overridden)
 //
 // With a JSON Schema declaring "apiVersion":
 //
 //	Synthra renames ApiVersion -> apiVersion before validation runs.
-//	Result: apiVersion: v2  — schema is the authority for casing.
+//	Result: apiVersion: v2  (schema is the authority for casing).
 //
 // The logLevel key also demonstrates the same pattern: the base file uses
 // "INFO" (uppercase value, preserved) and the override uses "warn".
@@ -58,15 +58,15 @@ func main() {
 	}
 
 	// Both casings resolve to the same value through case-insensitive access.
-	v1, err := noSchema.String("ApiVersion")
+	v1, err := noSchema.Get[string]("ApiVersion")
 	if err != nil {
 		log.Fatalf("get ApiVersion: %v", err)
 	}
-	v2, err := noSchema.String("apiVersion")
+	v2, err := noSchema.Get[string]("apiVersion")
 	if err != nil {
 		log.Fatalf("get apiVersion: %v", err)
 	}
-	fmt.Printf("no schema — ApiVersion=%q  apiVersion=%q  (same value, first-source casing preserved)\n", v1, v2)
+	fmt.Printf("no schema: ApiVersion=%q  apiVersion=%q  (same value, first-source casing preserved)\n", v1, v2)
 
 	// With schema: keys are renamed to match schema's "properties" declarations.
 	withSchema, err := synthra.New(
@@ -81,17 +81,17 @@ func main() {
 		log.Fatalf("load (with schema): %v", err)
 	}
 
-	apiVer, err := withSchema.String("apiVersion")
+	apiVer, err := withSchema.Get[string]("apiVersion")
 	if err != nil {
 		log.Fatalf("get apiVersion: %v", err)
 	}
-	logLvl, err := withSchema.String("logLevel")
+	logLvl, err := withSchema.Get[string]("logLevel")
 	if err != nil {
 		log.Fatalf("get logLevel: %v", err)
 	}
-	svc, err := withSchema.String("service")
+	svc, err := withSchema.Get[string]("service")
 	if err != nil {
 		log.Fatalf("get service: %v", err)
 	}
-	fmt.Printf("with schema — apiVersion=%q  logLevel=%q  service=%q\n", apiVer, logLvl, svc)
+	fmt.Printf("with schema: apiVersion=%q  logLevel=%q  service=%q\n", apiVer, logLvl, svc)
 }

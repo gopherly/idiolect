@@ -106,7 +106,7 @@ func TestEachMap_AllMapElements(t *testing.T) {
 	}}
 	var names []string
 	for _, e := range c.EachMap("environments") {
-		names = append(names, e.StringOr("name", ""))
+		names = append(names, e.GetOr("name", ""))
 	}
 	assert.Equal(t, []string{"dev", "prod"}, names)
 }
@@ -115,7 +115,7 @@ func TestEachMap_MixedTypeSlice_SkipsNonMaps(t *testing.T) {
 	c := &Configuration{m: map[string]any{"items": mixedSlice()}}
 	var names []string
 	for _, e := range c.EachMap("items") {
-		names = append(names, e.StringOr("name", ""))
+		names = append(names, e.GetOr("name", ""))
 	}
 	// only map elements yielded
 	assert.Equal(t, []string{"first", "last"}, names)
@@ -151,7 +151,7 @@ func TestFind_Match(t *testing.T) {
 	}}
 	got := c.Find("environments", "name", "prod")
 	require.NotNil(t, got)
-	assert.Equal(t, 443, got.IntOr("port", 0))
+	assert.Equal(t, 443, got.GetOr("port", 0))
 }
 
 func TestFind_CaseInsensitiveField(t *testing.T) {
@@ -160,7 +160,7 @@ func TestFind_CaseInsensitiveField(t *testing.T) {
 	}}
 	got := c.Find("environments", "name", "Prod")
 	require.NotNil(t, got)
-	assert.Equal(t, "Prod", got.StringOr("Name", ""))
+	assert.Equal(t, "Prod", got.GetOr("Name", ""))
 }
 
 func TestFind_NilReceiver(t *testing.T) {
@@ -179,12 +179,12 @@ func TestFindFunc_PredicateShortCircuit(t *testing.T) {
 	}}
 	got := c.FindFunc("environments", func(e *Configuration) bool {
 		visited++
-		return e.StringOr("name", "") == "staging"
+		return e.GetOr("name", "") == "staging"
 	})
 	require.NotNil(t, got)
 	// should stop after visiting dev and staging (2 visits)
 	assert.Equal(t, 2, visited)
-	assert.Equal(t, "staging", got.StringOr("name", ""))
+	assert.Equal(t, "staging", got.GetOr("name", ""))
 }
 
 func TestFindFunc_NilReceiver(t *testing.T) {
@@ -215,7 +215,7 @@ func TestConfigurableEachMap_MixedTypeSlice_SkipsNonMaps(t *testing.T) {
 	c := newConfigurable(map[string]any{"items": mixedSlice()})
 	var names []string
 	for _, e := range c.EachMap("items") {
-		names = append(names, e.StringOr("name", ""))
+		names = append(names, e.GetOr("name", ""))
 	}
 	assert.Equal(t, []string{"first", "last"}, names)
 }
@@ -255,7 +255,7 @@ func TestConfigurableFindFunc_PredicateShortCircuit(t *testing.T) {
 	})
 	got := c.FindFunc("environments", func(e *Configurable) bool {
 		visited++
-		return e.StringOr("name", "") == "dev"
+		return e.GetOr("name", "") == "dev"
 	})
 	require.NotNil(t, got)
 	assert.Equal(t, 1, visited)
